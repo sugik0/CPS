@@ -4,3 +4,6 @@ config.cps.php
 .env
 .env.local
 .env.*.local
+backend/cps.php
+backend/cps.php
+backend
