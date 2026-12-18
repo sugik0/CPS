@@ -1,7 +1,7 @@
 <template>
   <div class="min-h-screen bg-slate-50 pb-12">
     <!-- Header -->
-    <div class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="bg-white border-b border-slate-200">
       <div class="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <button
@@ -198,6 +198,9 @@
           <div class="bg-white p-3 rounded-xl border border-slate-200">
             <p class="text-[10px] font-bold text-slate-400 uppercase">Saldo Awal Periode</p>
             <p class="font-black text-slate-800 text-sm">Rp {{ formatRupiah(saldoAwalTampil) }}</p>
+            <p v-if="(ringkasan.saldo_awal_dalam || 0) > 0" class="text-[10px] text-slate-500 mt-0.5">
+              Bawaan Rp {{ formatRupiah(ringkasan.saldo_awal_periode) }} + Migrasi Rp {{ formatRupiah(ringkasan.saldo_awal_dalam) }}
+            </p>
           </div>
           <div class="bg-white p-3 rounded-xl border border-emerald-200">
             <p class="text-[10px] font-bold text-emerald-600 uppercase">Total Debit (Masuk)</p>
@@ -232,8 +235,13 @@
             <tbody>
               <tr class="bg-slate-50/80 border-b border-slate-200 font-bold text-slate-700">
                 <td class="p-3">—</td>
-                <td class="p-3 whitespace-nowrap">{{ formatDateSimple(filter.mulai) }}</td>
-                <td class="p-3" colspan="5">Saldo bawaan sebelum periode {{ formatDateSimple(filter.mulai) }}</td>
+                <td class="p-3 whitespace-nowrap">{{ formatDateSimple(lastFetchedFilter.mulai) }}</td>
+                <td class="p-3" colspan="5">
+                  Saldo bawaan sebelum periode {{ formatDateSimple(lastFetchedFilter.mulai) }}
+                  <span v-if="(ringkasan.saldo_awal_dalam || 0) > 0" class="font-normal text-[10px] text-slate-500">
+                    (Saldo awal migrasi dalam periode tercatat sebagai baris mutasi di bawah)
+                  </span>
+                </td>
                 <td class="p-3 text-right whitespace-nowrap">Rp {{ formatRupiah(ringkasan.saldo_awal_periode) }}</td>
                 <td class="p-3"></td>
               </tr>
@@ -281,11 +289,12 @@
                   <button
                     v-if="row.can_delete"
                     @click="hapusTransaksi(row)"
+                    :disabled="deletingId !== null"
                     type="button"
-                    class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold"
+                    class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-600 text-[10px] font-bold"
                     title="Hapus transaksi manual"
                   >
-                    Hapus
+                    {{ deletingId === row.id ? '...' : 'Hapus' }}
                   </button>
                   <span v-else class="text-[10px] text-slate-400" title="Otomatis dari pembayaran anggota">Auto</span>
                 </td>
@@ -295,7 +304,10 @@
         </div>
 
         <!-- AREA CETAK PDF TERSEMBUNYI (100% Inline Hex Anti-oklch) -->
-        <div style="height: 0; overflow: hidden;">
+        <div
+          style="position: fixed; left: -99999px; top: 0; width: 760px; pointer-events: none; z-index: -1;"
+          aria-hidden="true"
+        >
           <div
             id="print-area-kas"
             style="width: 720px; background-color: #ffffff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; padding: 20px 24px; font-size: 11px;"
@@ -304,8 +316,8 @@
               <p style="font-size: 16px; font-weight: 800; margin: 0; text-transform: uppercase;">CATUR PURWA SENTANA</p>
               <p style="font-size: 13px; font-weight: 700; margin: 4px 0 2px 0; text-transform: uppercase;">LAPORAN BUKU KAS UMUM</p>
               <p style="font-size: 11px; color: #475569; margin: 0;">
-                Periode: {{ formatDateSimple(filter.mulai) }} s/d {{ formatDateSimple(filter.selesai) }}
-                · Metode: {{ filter.metode === 'semua' ? 'Tunai & Bank' : (filter.metode === 'transfer' ? 'Transfer Bank' : 'Tunai') }}
+                Periode: {{ formatDateSimple(lastFetchedFilter.mulai) }} s/d {{ formatDateSimple(lastFetchedFilter.selesai) }}
+                · Metode: {{ lastFetchedFilter.metode === 'semua' ? 'Tunai & Bank' : (lastFetchedFilter.metode === 'transfer' ? 'Transfer Bank' : 'Tunai') }}
               </p>
             </div>
 
@@ -314,6 +326,9 @@
                 <td style="border: 1px solid #cbd5e1; padding: 8px; background-color: #f8fafc; width: 25%;">
                   <div style="font-size: 9px; color: #64748b; font-weight: 700;">SALDO AWAL PERIODE</div>
                   <div style="font-size: 13px; font-weight: 800; color: #0f172a;">Rp {{ formatRupiah(saldoAwalTampil) }}</div>
+                  <div v-if="(ringkasan.saldo_awal_dalam || 0) > 0" style="font-size: 8.5px; color: #475569; margin-top: 2px;">
+                    Bawaan Rp {{ formatRupiah(ringkasan.saldo_awal_periode) }} + Migrasi Rp {{ formatRupiah(ringkasan.saldo_awal_dalam) }}
+                  </div>
                 </td>
                 <td style="border: 1px solid #a7f3d0; padding: 8px; background-color: #ecfdf5; width: 25%;">
                   <div style="font-size: 9px; color: #065f46; font-weight: 700;">TOTAL DEBIT (MASUK)</div>
@@ -345,8 +360,13 @@
               <tbody>
                 <tr style="background-color: #f8fafc;">
                   <td style="padding: 5px; border: 1px solid #e2e8f0;">-</td>
-                  <td style="padding: 5px; border: 1px solid #e2e8f0; white-space: nowrap;">{{ formatDateSimple(filter.mulai) }}</td>
-                  <td style="padding: 5px; border: 1px solid #e2e8f0; font-weight: 700;" colspan="4">Saldo bawaan sebelum periode</td>
+                  <td style="padding: 5px; border: 1px solid #e2e8f0; white-space: nowrap;">{{ formatDateSimple(lastFetchedFilter.mulai) }}</td>
+                  <td style="padding: 5px; border: 1px solid #e2e8f0; font-weight: 700;" colspan="4">
+                    Saldo bawaan sebelum periode
+                    <span v-if="(ringkasan.saldo_awal_dalam || 0) > 0" style="font-weight: 400; color: #64748b;">
+                      (Migrasi saldo awal dalam periode tercatat di mutasi)
+                    </span>
+                  </td>
                   <td style="padding: 5px; border: 1px solid #e2e8f0; text-align: right; font-weight: 700; white-space: nowrap;">Rp {{ formatRupiah(ringkasan.saldo_awal_periode) }}</td>
                 </tr>
                 <tr
@@ -504,8 +524,9 @@
           <h3 class="text-base font-extrabold text-slate-900">Catat Transaksi Kas CPS</h3>
           <button
             @click="showModal = false"
+            :disabled="saving"
             type="button"
-            class="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 font-bold"
+            class="p-1.5 rounded-full hover:bg-slate-100 disabled:opacity-50 text-slate-400 font-bold"
           >
             ✕
           </button>
@@ -593,6 +614,7 @@
               <input
                 v-model="form.no_ref"
                 type="text"
+                maxlength="100"
                 placeholder="001/BAST-PATUS/CPS/I/2027"
                 class="w-full border border-slate-300 rounded-xl p-2.5 font-semibold bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               />
@@ -604,6 +626,7 @@
             <input
               v-model="form.keterangan"
               type="text"
+              maxlength="255"
               placeholder="Contoh: Sisa kas riil per 31 Des 2026"
               class="w-full border border-slate-300 rounded-xl p-2.5 font-medium bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
@@ -614,8 +637,9 @@
           <div class="flex gap-2 pt-2">
             <button
               @click="showModal = false"
+              :disabled="saving"
               type="button"
-              class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+              class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold"
             >
               Batal
             </button>
@@ -642,23 +666,45 @@ import html2pdf from 'html2pdf.js';
 const router = useRouter();
 
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-const toLocalYmd = (d = new Date()) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+
+const getWitaParts = (d = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(d);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day)
+  };
 };
 
-const now = new Date();
+const toLocalYmd = (d = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(d);
+
+const witaNow = getWitaParts();
+const witaMonthPad = String(witaNow.month).padStart(2, '0');
+const witaLastDayPad = String(new Date(witaNow.year, witaNow.month, 0).getDate()).padStart(2, '0');
+
 const filter = ref({
-  mulai: toLocalYmd(new Date(now.getFullYear(), now.getMonth(), 1)),
-  selesai: toLocalYmd(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+  mulai: `${witaNow.year}-${witaMonthPad}-01`,
+  selesai: `${witaNow.year}-${witaMonthPad}-${witaLastDayPad}`,
   metode: 'semua'
 });
+const lastFetchedFilter = ref({ ...filter.value });
 
 const activeTab = ref('mutasi');
 const loading = ref(false);
 const isExporting = ref(false);
+const deletingId = ref(null);
 const errorMsg = ref('');
 
 const ringkasan = ref({
@@ -703,10 +749,9 @@ const formatDateSimple = (val) => {
 
 const badgeKategoriKas = (kat) => {
   if (kat === 'saldo_awal') return 'bg-amber-100 text-amber-800';
-  if (kat === 'penyerahan_patus') return 'bg-rose-100 text-rose-700';
+  if (kat === 'penyerahan_patus' || kat === 'batal_pembayaran') return 'bg-rose-100 text-rose-700';
   if (kat === 'keluar_operasional' || kat === 'subsidi_kas') return 'bg-slate-200 text-slate-700';
   if (kat === 'iuran_wajib') return 'bg-indigo-100 text-indigo-700';
-  if (kat === 'penyerahan_patus' || kat === 'batal_pembayaran') return 'bg-rose-100 text-rose-700';
   return 'bg-emerald-100 text-emerald-700';
 };
 
@@ -722,28 +767,42 @@ const jumlahBelumDikredit = computed(() => acaraBelumDikredit.value.length);
 
 const buildNoRefBast = (acaraId, dateStr) => {
   const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-/);
-  const blnIdx = m ? Number(m[2]) - 1 : new Date().getMonth();
-  const thn = m ? m[1] : new Date().getFullYear();
+  const wita = getWitaParts();
+  const blnIdx = m ? Number(m[2]) - 1 : wita.month - 1;
+  const thn = m ? m[1] : wita.year;
   return `${String(acaraId).padStart(3, '0')}/BAST-PATUS/CPS/${ROMAWI[blnIdx]}/${thn}`;
 };
 
 const kembali = () => {
-  if (window.history.length > 1) {
-    router.back();
-  } else {
-    router.push('/');
-  }
+  router.push('/admin');
 };
 
 const loadKas = async () => {
+  if (filter.value.mulai && filter.value.selesai && filter.value.mulai > filter.value.selesai) {
+    const tmp = filter.value.mulai;
+    filter.value.mulai = filter.value.selesai;
+    filter.value.selesai = tmp;
+  }
+
   loading.value = true;
   errorMsg.value = '';
+  const requestedFilter = {
+    mulai: filter.value.mulai,
+    selesai: filter.value.selesai,
+    metode: filter.value.metode
+  };
+
   try {
-    const res = await cpsApi.getKasDashboard(filter.value.mulai, filter.value.selesai, filter.value.metode);
+    const res = await cpsApi.getKasDashboard(
+      requestedFilter.mulai,
+      requestedFilter.selesai,
+      requestedFilter.metode
+    );
     if (res.data?.status === 'success' && res.data?.data) {
       ringkasan.value = res.data.data.ringkasan;
       mutasi.value = res.data.data.mutasi || [];
       monitoringPatus.value = res.data.data.monitoring_patus || [];
+      lastFetchedFilter.value = requestedFilter;
     } else {
       errorMsg.value = res.data?.message || 'Gagal memuat data kas.';
     }
@@ -823,6 +882,7 @@ const onAcaraSelect = () => {
 };
 
 const simpanTransaksi = async () => {
+  if (saving.value) return;
   formError.value = '';
   saving.value = true;
   try {
@@ -841,9 +901,11 @@ const simpanTransaksi = async () => {
 };
 
 const hapusTransaksi = async (row) => {
+  if (deletingId.value !== null) return;
   if (!confirm(`Hapus transaksi kas "${row.keterangan}" sebesar Rp ${formatRupiah(row.debit || row.kredit)}?`)) {
     return;
   }
+  deletingId.value = row.id;
   try {
     const res = await cpsApi.hapusKasTransaksi(row.id);
     if (res.data?.status === 'success') {
@@ -853,17 +915,20 @@ const hapusTransaksi = async (row) => {
     }
   } catch (err) {
     alert('Gagal terhubung ke server.');
+  } finally {
+    deletingId.value = null;
   }
 };
 
 const exportPdfKas = () => {
+  if (isExporting.value || loading.value) return;
   const element = document.getElementById('print-area-kas');
   if (!element) return;
 
   isExporting.value = true;
   const opt = {
     margin: [10, 10, 10, 10],
-    filename: `Buku_Kas_CPS_${filter.value.mulai}_sdb_${filter.value.selesai}.pdf`,
+    filename: `Buku_Kas_CPS_${lastFetchedFilter.value.mulai}_sdb_${lastFetchedFilter.value.selesai}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
     html2canvas: {
       scale: 2,

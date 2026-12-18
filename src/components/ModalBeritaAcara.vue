@@ -617,7 +617,7 @@
         </button>
 
         <button
-          v-if="activeMode === 'serah_terima' && statusKreditKas.checked && !statusKreditKas.sudah"
+          v-if="activeMode === 'serah_terima' && statusKreditKas.checked && !statusKreditKas.error && !statusKreditKas.sudah"
           @click="catatKreditKasDariBa"
           :disabled="recordingKas || nominalDiterima <= 0"
           type="button"
@@ -632,6 +632,15 @@
         >
           ✓ Sudah Dikredit Kas
         </span>
+        <button
+          v-else-if="activeMode === 'serah_terima' && statusKreditKas.error"
+          @click="cekStatusKasAcara"
+          type="button"
+          :title="statusKreditKas.errorMessage || 'Gagal memeriksa status kas'"
+          class="sm:flex-1 py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-bold transition"
+        >
+          ⚠️ Gagal Cek Kas (Ulangi)
+        </button>
 
         <button
           @click="exportPdf"
@@ -668,7 +677,7 @@ const props = defineProps({
   namaOrganisasiDefault: { type: String, default: 'CATUR PURWA SENTANA' }
 });
 
-defineEmits(['close']);
+const emit = defineEmits(['close', 'refresh']);
 
 const activeMode = ref('serah_terima');
 const selectedPenerimaId = ref('');
@@ -680,12 +689,13 @@ const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
-const toLocalYmd = (d = new Date()) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+const toLocalYmd = (d = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(d);
 
 const parseYmd = (str) => {
   if (!str || String(str).startsWith('0000-00-00')) return null;
@@ -731,7 +741,7 @@ const terbilangRupiah = (val) => {
 };
 
 const buildNomorSurat = (prefix, acaraId, dateStr) => {
-  const d = parseYmd(dateStr) || new Date();
+  const d = parseYmd(dateStr) || parseYmd(toLocalYmd()) || new Date();
   const idPad = String(acaraId || 1).padStart(3, '0');
   return `${idPad}/${prefix}/CPS/${ROMAWI[d.getMonth()]}/${d.getFullYear()}`;
 };
@@ -765,9 +775,11 @@ const tempekMap = computed(() => {
 
 const getTempekName = (tempekId) => tempekMap.value.get(String(tempekId)) || '-';
 
+const isAnggotaAktif = (a) => Boolean(a) && a.id !== undefined && (!a.status || a.status === 'aktif');
+
 const sortedAnggota = computed(() =>
   [...(props.anggotaList || [])]
-    .filter((a) => a && a.id !== undefined)
+    .filter(isAnggotaAktif)
     .sort((a, b) => String(a?.nama || '').localeCompare(String(b?.nama || ''), 'id'))
 );
 
@@ -782,7 +794,7 @@ const bebasFromDb = computed(() => {
   );
 
   return (props.anggotaList || [])
-    .filter((a) => a && bebasIds.has(String(a.id)))
+    .filter((a) => isAnggotaAktif(a) && bebasIds.has(String(a.id)))
     .map((a) => ({
       id: a.id,
       nama: a.nama || '-',
@@ -892,13 +904,13 @@ const selisihLabel = computed(() => {
   return `- Rp ${formatRupiah(Math.abs(selisih.value))},- (Kurang)`;
 });
 
-const statusKreditKas = ref({ checked: false, sudah: false, data: null });
+const statusKreditKas = ref({ checked: false, sudah: false, data: null, error: false, errorMessage: '' });
 const recordingKas = ref(false);
 
 const cekStatusKasAcara = async () => {
   if (!props.acara?.id) return;
   const targetAcaraId = props.acara.id;
-  statusKreditKas.value = { checked: false, sudah: false, data: null };
+  statusKreditKas.value = { checked: false, sudah: false, data: null, error: false, errorMessage: '' };
 
   try {
     const res = await cpsApi.cekKreditPatus(targetAcaraId);
@@ -908,25 +920,39 @@ const cekStatusKasAcara = async () => {
       statusKreditKas.value = {
         checked: true,
         sudah: Boolean(res.data.sudah_dikredit),
-        data: res.data.data || null
+        data: res.data.data || null,
+        error: false,
+        errorMessage: ''
       };
     } else {
-      statusKreditKas.value = { checked: true, sudah: false, data: null };
+      statusKreditKas.value = {
+        checked: true,
+        sudah: false,
+        data: null,
+        error: true,
+        errorMessage: res.data?.message || 'Gagal memeriksa status kas acara.'
+      };
     }
   } catch (err) {
     if (props.acara?.id === targetAcaraId) {
-      statusKreditKas.value = { checked: true, sudah: false, data: null };
+      statusKreditKas.value = {
+        checked: true,
+        sudah: false,
+        data: null,
+        error: true,
+        errorMessage: 'Gagal terhubung ke server saat memeriksa status kas.'
+      };
     }
   }
 };
 
 const catatKreditKasDariBa = async () => {
-  if (!props.acara || statusKreditKas.value.sudah || nominalDiterima.value <= 0) return;
+  if (!props.acara || statusKreditKas.value.error || statusKreditKas.value.sudah || nominalDiterima.value <= 0) return;
 
   const namaAcara = props.acara.nama_acara || 'Acara ini';
   const konfirmasi = confirm(
     `Catat kredit kas (pengeluaran) sebesar Rp ${formatRupiah(nominalDiterima.value)} untuk "${namaAcara}"?\n\n` +
-    `PENTING: Jangan klik OK jika ini acara 2026 yang dananya sudah keluar sebelum 31 Des 2026.`
+    `PENTING: Jangan klik OK jika dana untuk acara ini sudah diserahkan sebelum pencatatan Saldo Awal Migrasi kas.`
   );
   if (!konfirmasi) return;
 
@@ -948,6 +974,7 @@ const catatKreditKasDariBa = async () => {
 
     if (res.data?.status === 'success') {
       await cekStatusKasAcara();
+      emit('refresh');
       alert('Berhasil dicatat sebagai Kredit Kas (keluar).');
     } else {
       alert(res.data?.message || 'Gagal mencatat kredit kas.');

@@ -18,8 +18,9 @@
         </div>
         <button
           @click="$emit('close')"
+          :disabled="loading"
           type="button"
-          class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 font-bold"
+          class="p-2 text-slate-400 hover:text-slate-600 disabled:opacity-50 rounded-full hover:bg-slate-100 font-bold"
         >
           ✕
         </button>
@@ -65,9 +66,16 @@
               :key="a?.id"
               :value="String(a?.id)"
             >
-              {{ a?.nama }}
+              {{ a?.nama }}{{ getAnggotaStatusTag(a) }}
             </option>
           </select>
+
+          <p
+            v-if="selectedAnggota && selectedAnggota.status && selectedAnggota.status !== 'aktif'"
+            class="mt-1.5 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"
+          >
+            ⚠️ Status anggota ini: {{ selectedAnggota.status === 'meninggal' ? 'Meninggal' : 'Nonaktif' }} (hanya menampilkan tunggakan yang tercatat).
+          </p>
 
           <!-- INFO & EDIT NO. HP / WHATSAPP LANGSUNG DI FORM -->
           <div
@@ -224,7 +232,10 @@
               </div>
             </div>
 
-            <p v-if="getCicilanNumeric(ac.id) > ac.sisa" class="text-[11px] font-bold text-rose-600">
+            <p v-if="isCicilanNegative(ac.id)" class="text-[11px] font-bold text-rose-600">
+              ❌ Nominal cicilan tidak boleh negatif.
+            </p>
+            <p v-else-if="getCicilanNumeric(ac.id) > ac.sisa" class="text-[11px] font-bold text-rose-600">
               ❌ Nominal melebihi sisa tagihan (maks. Rp {{ formatRupiah(ac.sisa) }}).
             </p>
             <p v-else-if="getCicilanNumeric(ac.id) > 0" class="text-[11px] font-bold text-slate-700">
@@ -269,9 +280,14 @@
                     type="checkbox"
                     class="w-4 h-4 accent-indigo-600 rounded shrink-0"
                   />
-                  <span class="text-xs font-bold text-slate-800 truncate">
-                    {{ ac.nama_acara }}
-                  </span>
+                  <div class="min-w-0">
+                    <span class="text-xs font-bold text-slate-800 truncate block">
+                      {{ ac.nama_acara }}
+                    </span>
+                    <span v-if="ac.terbayar > 0" class="text-[10px] text-emerald-700 font-semibold block">
+                      Terbayar Rp {{ formatRupiah(ac.terbayar) }} · Sisa
+                    </span>
+                  </div>
                 </div>
                 <span class="text-xs font-black text-slate-800 whitespace-nowrap shrink-0">
                   Rp {{ formatRupiah(ac.nominal) }}
@@ -320,6 +336,9 @@
                     </p>
                     <p class="text-[10px] text-slate-500">
                       {{ formatDate(ac.tanggal) }}
+                      <span v-if="ac.terbayar > 0" class="text-emerald-700 font-semibold">
+                        · Terbayar Rp {{ formatRupiah(ac.terbayar) }}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -327,6 +346,53 @@
                   Rp {{ formatRupiah(ac.nominal) }}
                 </span>
               </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Metode Pembayaran & Tanggal -->
+        <div
+          v-if="selectedAnggota && hasAnyUnpaid"
+          class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+        >
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">
+                4. Metode Pembayaran
+              </label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button
+                  @click="metodeBayar = 'tunai'"
+                  type="button"
+                  class="py-2 px-2.5 rounded-lg border text-xs font-bold transition"
+                  :class="metodeBayar === 'tunai'
+                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'"
+                >
+                  💵 Tunai
+                </button>
+                <button
+                  @click="metodeBayar = 'transfer'"
+                  type="button"
+                  class="py-2 px-2.5 rounded-lg border text-xs font-bold transition"
+                  :class="metodeBayar === 'transfer'
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'"
+                >
+                  🏦 Transfer
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">
+                Tanggal Bayar (Opsional)
+              </label>
+              <input
+                v-model="tglBayar"
+                type="date"
+                class="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+              <p class="text-[10px] text-slate-400 mt-0.5">Kosongkan = waktu WITA saat ini</p>
             </div>
           </div>
         </div>
@@ -363,13 +429,21 @@
           </p>
           <div class="grid grid-cols-2 gap-y-1.5 text-slate-700">
             <span class="font-semibold text-slate-500">Nama Anggota</span>
-            <span class="font-bold text-right">{{ selectedAnggota?.nama }}</span>
+            <span class="font-bold text-right">{{ selectedAnggota?.nama }}{{ getAnggotaStatusTag(selectedAnggota) }}</span>
             <span class="font-semibold text-slate-500">Tempek</span>
             <span class="font-bold text-right">{{ selectedTempekName }}</span>
             <span class="font-semibold text-slate-500">No. WhatsApp</span>
             <span class="font-bold text-right">
               {{ currentNoHp || 'Tidak terdaftar' }}
             </span>
+            <span class="font-semibold text-slate-500">Metode Bayar</span>
+            <span class="font-bold text-right">
+              {{ metodeBayar === 'transfer' ? '🏦 Transfer Bank' : '💵 Tunai' }}
+            </span>
+            <template v-if="tglBayar">
+              <span class="font-semibold text-slate-500">Tanggal Bayar</span>
+              <span class="font-bold text-right">{{ formatDate(tglBayar) }}</span>
+            </template>
           </div>
 
           <div class="border-t border-amber-200/80 pt-2.5 space-y-1.5">
@@ -419,17 +493,19 @@
         <div class="flex gap-2">
           <button
             @click="showConfirm = false"
+            :disabled="loading"
             type="button"
-            class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
+            class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-xl text-xs font-bold transition"
           >
             ← Kembali
           </button>
           <button
             @click="handleSubmitBayar"
+            :disabled="loading"
             type="button"
-            class="flex-[2] py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-md transition active:scale-95"
+            class="flex-[2] py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold shadow-md transition active:scale-95"
           >
-            {{ hasPartialCicilan ? '✅ Simpan Pembayaran' : '✅ Simpan & Konfirmasi Lunas' }}
+            {{ loading ? 'Menyimpan...' : (hasPartialCicilan ? '✅ Simpan Pembayaran' : '✅ Simpan & Konfirmasi Lunas') }}
           </button>
         </div>
       </div>
@@ -443,6 +519,7 @@ import cpsApi from '@/api/cps';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
+  loading: { type: Boolean, default: false },
   tempekList: { type: Array, default: () => [] },
   anggotaList: { type: Array, default: () => [] },
   acaraList: { type: Array, default: () => [] },
@@ -456,6 +533,8 @@ const selectedTempekId = ref('');
 const selectedAnggotaId = ref('');
 const selectedAcaraIds = ref([]);
 const cicilanInputs = ref({});
+const metodeBayar = ref('tunai');
+const tglBayar = ref('');
 const showConfirm = ref(false);
 
 // State Tampil & Edit No. HP
@@ -480,12 +559,20 @@ const formatDate = (str) => {
 const normalizeHp = (raw) => {
   let digits = String(raw || '').replace(/[^0-9]/g, '');
   if (!digits) return '';
-  if (digits.startsWith('0')) {
-    digits = '62' + digits.slice(1);
+  if (digits.startsWith('620')) {
+    digits = '62' + digits.slice(2).replace(/^0+/, '');
+  } else if (digits.startsWith('0')) {
+    digits = '62' + digits.slice(1).replace(/^0+/, '');
   } else if (digits.startsWith('8')) {
     digits = '62' + digits;
   }
   return digits;
+};
+
+const getAnggotaStatusTag = (a) => {
+  if (a?.status === 'meninggal') return ' [Meninggal]';
+  if (a?.status === 'nonaktif') return ' [Nonaktif]';
+  return '';
 };
 
 const resolveItemNominal = (acara, payRow) => {
@@ -579,8 +666,12 @@ const unpaidIuranBaruList = computed(() =>
     )
     .map((ac) => {
       const p = unpaidPaymentMap.value.get(String(ac.id));
-      return { ...ac, nominal: resolveItemNominal(ac, p) };
+      const totalAwal = resolveItemNominal(ac, p);
+      const terbayar = Number(p?.nominal_terbayar) || 0;
+      const sisa = Math.max(0, totalAwal - terbayar);
+      return { ...ac, nominal: sisa, terbayar };
     })
+    .filter((ac) => ac.nominal > 0)
     .sort(sortByTanggal)
 );
 
@@ -596,8 +687,12 @@ const unpaidPatusList = computed(() =>
     )
     .map((ac) => {
       const p = unpaidPaymentMap.value.get(String(ac.id));
-      return { ...ac, nominal: resolveItemNominal(ac, p) };
+      const totalAwal = resolveItemNominal(ac, p);
+      const terbayar = Number(p?.nominal_terbayar) || 0;
+      const sisa = Math.max(0, totalAwal - terbayar);
+      return { ...ac, nominal: sisa, terbayar };
     })
+    .filter((ac) => ac.nominal > 0)
     .sort(sortByTanggal)
 );
 
@@ -609,7 +704,11 @@ const hasAnyUnpaid = computed(
 );
 
 // Helper input cicilan
+const isCicilanNegative = (acaraId) =>
+  String(cicilanInputs.value[String(acaraId)] ?? '').trim().startsWith('-');
+
 const getCicilanNumeric = (acaraId) => {
+  if (isCicilanNegative(acaraId)) return 0;
   const digits = String(cicilanInputs.value[String(acaraId)] ?? '').replace(/[^0-9]/g, '');
   return digits ? Number(digits) : 0;
 };
@@ -624,7 +723,9 @@ const setCicilanValue = (acaraId, val) => {
 const getQuickPresets = (sisa) => [10000, 20000, 50000].filter((n) => n < sisa);
 
 const hasInvalidCicilan = computed(() =>
-  unpaidCicilanList.value.some((ac) => getCicilanNumeric(ac.id) > ac.sisa)
+  unpaidCicilanList.value.some(
+    (ac) => isCicilanNegative(ac.id) || getCicilanNumeric(ac.id) > ac.sisa
+  )
 );
 
 const selectedCicilanDetails = computed(() =>
@@ -745,7 +846,7 @@ const simpanHp = async () => {
 };
 
 const handleSubmitBayar = () => {
-  if (!selectedAnggota.value || hasInvalidCicilan.value || totalNominal.value <= 0) return;
+  if (props.loading || !selectedAnggota.value || hasInvalidCicilan.value || totalNominal.value <= 0) return;
 
   emit('submit', {
     anggota_id: selectedAnggota.value.id,
@@ -753,7 +854,9 @@ const handleSubmitBayar = () => {
     cicilan: selectedCicilanDetails.value.map((c) => ({
       acara_id: c.acara_id,
       nominal: c.nominal
-    }))
+    })),
+    metode: metodeBayar.value === 'transfer' ? 'transfer' : 'tunai',
+    tgl_bayar: tglBayar.value || null
   });
 };
 
@@ -783,6 +886,8 @@ watch(() => props.show, (isOpen) => {
     selectedAnggotaId.value = '';
     selectedAcaraIds.value = [];
     cicilanInputs.value = {};
+    metodeBayar.value = 'tunai';
+    tglBayar.value = '';
     showConfirm.value = false;
     hpOverrides.value = {};
     resetHpState();

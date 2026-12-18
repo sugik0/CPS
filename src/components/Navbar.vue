@@ -13,6 +13,7 @@
       <!-- MENU ADMIN JIKA SUDAH UNLOCKED -->
       <div v-if="isAdminPage && isUnlocked" class="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar">
         <button
+          v-if="!isKasPage"
           @click="showModalLaporan = true"
           type="button"
           class="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0"
@@ -22,6 +23,7 @@
         </button>
 
         <button
+          v-if="!isKasPage"
           @click="showModalWa = true"
           type="button"
           class="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0"
@@ -29,14 +31,26 @@
           <span>📱</span>
           <span class="hidden sm:inline">Status</span> WA
         </button>
-<router-link
-  to="/kas"
-  class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition inline-flex items-center gap-1.5"
->
-  <span>💼</span>
-  <span>Kelola Kas</span>
-</router-link>
+
+        <router-link
+          v-if="!isKasPage"
+          to="/kas"
+          class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition inline-flex items-center gap-1.5 shrink-0"
+        >
+          <span>💼</span>
+          <span>Kelola Kas</span>
+        </router-link>
+        <router-link
+          v-else
+          to="/admin"
+          class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition inline-flex items-center gap-1.5 shrink-0"
+        >
+          <span>📋</span>
+          <span>Dashboard Admin</span>
+        </router-link>
+
         <button
+          v-if="!isKasPage"
           @click="showModalKelola = true"
           type="button"
           class="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0"
@@ -46,6 +60,7 @@
         </button>
 
         <button
+          v-if="!isKasPage"
           @click="showModalAcara = true"
           type="button"
           class="px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shrink-0"
@@ -105,7 +120,8 @@ import { useRoute } from 'vue-router';
 import { useAdmin } from '@/composables/useAdmin';
 
 const route = useRoute();
-const isAdminPage = computed(() => route.path.startsWith('/admin'));
+const isKasPage = computed(() => route.path.startsWith('/kas'));
+const isAdminPage = computed(() => route.path.startsWith('/admin') || isKasPage.value);
 
 const { isUnlocked, showModalWa, showModalKelola, showModalAcara, showModalLaporan, lockAdmin } = useAdmin();
 </script>

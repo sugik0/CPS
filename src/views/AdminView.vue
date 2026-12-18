@@ -90,7 +90,7 @@
             :key="ac?.id"
             :acara="ac"
             :pembayaranList="pembayaranList"
-            :totalAnggota="anggotaList.length"
+            :totalAnggota="activeAnggotaCount"
             :isAdmin="true"
             @selesaikan="handleSelesaikanAcara"
             @click-card="openDetailAcara"
@@ -113,11 +113,12 @@
       <!-- SEMUA MODAL ADMIN -->
       <ModalWaStatus :show="showModalWa" @close="showModalWa = false" />
       <ModalKelolaAnggota :show="showModalKelola" :tempekList="tempekList" :anggotaList="anggotaList" @close="showModalKelola = false" @refresh="loadData" />
-      <ModalTambahAcara :show="showModalAcara" :anggotaList="anggotaList" :tempekList="tempekList" @close="showModalAcara = false" @submit="handleCreateAcara" />
-      <ModalDetailAcara :show="showModalDetail" :acara="selectedAcaraDetail" :tempekList="tempekList" :anggotaList="anggotaList" :pembayaranList="pembayaranList" :isAdmin="true" @close="showModalDetail = false" @refresh="loadData" />
+      <ModalTambahAcara :show="showModalAcara" :anggotaList="anggotaList" :tempekList="tempekList" :submitting="isCreatingAcara" @close="showModalAcara = false" @submit="handleCreateAcara" />
+      <ModalDetailAcara :show="showModalDetail" :acara="selectedAcaraDetail" :tempekList="tempekList" :anggotaList="anggotaList" :pembayaranList="pembayaranList" :isAdmin="true" @close="closeDetailAcara" @refresh="loadData" />
       <ModalLaporan :show="showModalLaporan" @close="showModalLaporan = false" />
       <ModalBayarRapel
         :show="showModalBayar"
+        :loading="isProcessingBayar"
         :tempekList="tempekList"
         :anggotaList="anggotaList"
         :acaraList="acaraList"
@@ -132,7 +133,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import cpsApi from '@/api/cps';
 import CardAcaraAktif from '@/components/CardAcaraAktif.vue';
 import ModalTambahAcara from '@/components/ModalTambahAcara.vue';
@@ -158,11 +159,16 @@ const {
 const inputPin = ref('');
 const pinError = ref(false);
 const isVerifyingPin = ref(false);
+const isCreatingAcara = ref(false);
 const isProcessingBayar = ref(false);
+const isLoadingData = ref(false);
 
 // State Modal Detail Acara
 const showModalDetail = ref(false);
-const selectedAcaraDetail = ref(null);
+const selectedAcaraId = ref(null);
+const selectedAcaraDetail = computed(() =>
+  (acaraList.value || []).find((a) => String(a?.id) === String(selectedAcaraId.value)) || null
+);
 
 const handleVerifyPin = async () => {
   if (isVerifyingPin.value) return;
@@ -197,7 +203,8 @@ const showToast = (message, type = 'success') => {
 };
 
 const loadData = async () => {
-  if (!isUnlocked.value) return;
+  if (!isUnlocked.value || isLoadingData.value) return;
+  isLoadingData.value = true;
   try {
     const res = await cpsApi.getAdminInitData();
     if (res.data?.status === 'success' && res.data?.data) {
@@ -205,26 +212,44 @@ const loadData = async () => {
       anggotaList.value = res.data.data.anggotaList || [];
       acaraList.value = res.data.data.acaraList || [];
       pembayaranList.value = res.data.data.pembayaranList || [];
+    } else if (isUnlocked.value) {
+      showToast(res.data?.message || 'Gagal memuat data dashboard admin.', 'error');
     }
   } catch (err) {
     console.error('Gagal ambil data API:', err);
+    if (isUnlocked.value) {
+      showToast('Gagal terhubung ke server saat memuat data.', 'error');
+    }
+  } finally {
+    isLoadingData.value = false;
   }
 };
 
 watch(isUnlocked, (newVal) => {
   if (newVal) loadData();
-});
+}, { immediate: true });
+
+const activeAnggotaCount = computed(() =>
+  (anggotaList.value || []).filter((a) => a && (!a.status || a.status === 'aktif')).length
+);
 
 const activeAcaraList = computed(() =>
   (acaraList.value || []).filter(a => a && a.status === 'aktif')
 );
 
 const openDetailAcara = (acara) => {
-  selectedAcaraDetail.value = acara;
+  selectedAcaraId.value = acara?.id ?? null;
   showModalDetail.value = true;
 };
 
+const closeDetailAcara = () => {
+  showModalDetail.value = false;
+  selectedAcaraId.value = null;
+};
+
 const handleCreateAcara = async (payload) => {
+  if (isCreatingAcara.value) return;
+  isCreatingAcara.value = true;
   try {
     const res = await cpsApi.createAcara(payload);
     if (res.data && res.data.status === 'success') {
@@ -236,6 +261,8 @@ const handleCreateAcara = async (payload) => {
     }
   } catch (err) {
     showToast('Terjadi kesalahan koneksi saat membuat acara.', 'error');
+  } finally {
+    isCreatingAcara.value = false;
   }
 };
 
@@ -246,7 +273,9 @@ const handleBayarRapel = async (payload) => {
     const res = await cpsApi.bayarRapel(
       payload.anggota_id,
       payload.acara_ids || [],
-      payload.cicilan || []
+      payload.cicilan || [],
+      payload.metode || 'tunai',
+      payload.tgl_bayar || null
     );
     if (res.data && res.data.status === 'success') {
       showToast(res.data.message || 'Pembayaran berhasil dicatat & struk WA terproses!', 'success');
@@ -263,7 +292,12 @@ const handleBayarRapel = async (payload) => {
 };
 
 const handleSelesaikanAcara = async (acaraId) => {
-  if (confirm('Yakin ingin menyelesaikan acara ini dan menyerahkan dana? Acara akan diarsip dari daftar aktif.')) {
+  const targetAcara = (acaraList.value || []).find((a) => String(a?.id) === String(acaraId));
+  const pesanConfirm = targetAcara?.kategori === 'Iuran Wajib'
+    ? 'Yakin ingin menutup dan mengarsipkan tagihan Iuran Wajib ini? Acara akan dipindahkan dari daftar aktif.'
+    : 'Yakin ingin menyelesaikan acara ini dan menyerahkan dana? Acara akan diarsip dari daftar aktif.';
+
+  if (confirm(pesanConfirm)) {
     try {
       const res = await cpsApi.selesaikanAcara(acaraId);
       if (res.data && res.data.status === 'success') {
@@ -278,5 +312,10 @@ const handleSelesaikanAcara = async (acaraId) => {
   }
 };
 
-onMounted(() => loadData());
+onUnmounted(() => {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+});
 </script>

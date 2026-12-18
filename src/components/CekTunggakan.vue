@@ -34,13 +34,21 @@
           class="w-full border border-slate-200 rounded-xl p-2.5 sm:p-3 text-xs sm:text-sm font-medium bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 transition"
         >
           <option :value="null">-- Pilih Nama --</option>
-          <option v-for="a in filteredAnggota" :key="a?.id" :value="a?.id">{{ a?.nama }}</option>
+          <option v-for="a in filteredAnggota" :key="a?.id" :value="a?.id">
+            {{ a?.nama }}{{ getAnggotaStatusLabel(a) }}
+          </option>
         </select>
       </div>
     </div>
 
     <!-- Result Card -->
-    <div v-if="selectedAnggotaId" class="pt-2">
+    <div v-if="selectedAnggotaId" class="pt-2 space-y-2.5">
+      <div
+        v-if="selectedAnggota && selectedAnggota.status && selectedAnggota.status !== 'aktif'"
+        class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold"
+      >
+        ℹ️ Status Anggota: {{ selectedAnggota.status === 'meninggal' ? 'Meninggal' : 'Nonaktif' }} (menampilkan sisa tagihan yang tercatat saja).
+      </div>
       <!-- Jika Tidak Ada Tunggakan -->
       <div
         v-if="listTunggakan.length === 0"
@@ -174,16 +182,18 @@ const activeAcaraList = computed(() =>
   (props.acaraList || []).filter((a) => a && a.status === 'aktif')
 );
 
-const filteredAnggota = computed(() => {
-  if (!selectedTempekId.value) return [];
-  return (props.anggotaList || [])
-    .filter((a) => a && String(a.tempek_id) === String(selectedTempekId.value))
-    .sort((a, b) => String(a?.nama || '').localeCompare(String(b?.nama || ''), 'id'));
-});
+const isAnggotaAktif = (a) => Boolean(a) && (!a.status || a.status === 'aktif');
 
-const listTunggakan = computed(() => {
-  if (!selectedAnggotaId.value) return [];
-  const aid = String(selectedAnggotaId.value);
+const getAnggotaStatusLabel = (a) => {
+  if (a?.status === 'meninggal') return ' [Meninggal]';
+  if (a?.status === 'nonaktif') return ' [Nonaktif]';
+  return '';
+};
+
+const getTunggakanForAnggota = (anggota) => {
+  if (!anggota) return [];
+  const aid = String(anggota.id);
+  const nonAktif = !isAnggotaAktif(anggota);
 
   const payMap = new Map();
   (props.pembayaranList || []).forEach((p) => {
@@ -198,6 +208,9 @@ const listTunggakan = computed(() => {
 
       // Jika sudah lunas atau bebas iuran -> lewati
       if (pay && pay.status !== 'belum_bayar') return null;
+
+      // Anggota nonaktif/meninggal tidak dibuatkan tagihan fiktif bila belum punya baris pembayaran
+      if (nonAktif && !pay) return null;
 
       const isCicilan = Number(ac?.nominal_iuran) === 0;
       // Acara nominal 0 tanpa baris pembayaran dianggap bebas (tidak ditagih)
@@ -228,7 +241,29 @@ const listTunggakan = computed(() => {
       if (tDiff !== 0) return tDiff;
       return Number(a.id || 0) - Number(b.id || 0);
     });
+};
+
+const filteredAnggota = computed(() => {
+  if (!selectedTempekId.value) return [];
+  return (props.anggotaList || [])
+    .filter((a) => {
+      if (!a || String(a.tempek_id) !== String(selectedTempekId.value)) return false;
+      if (isAnggotaAktif(a)) return true;
+      // Sembunyikan anggota nonaktif/meninggal jika sudah tidak punya tunggakan aktif
+      return getTunggakanForAnggota(a).length > 0;
+    })
+    .sort((a, b) => String(a?.nama || '').localeCompare(String(b?.nama || ''), 'id'));
 });
+
+const selectedAnggota = computed(() => {
+  if (!selectedAnggotaId.value) return null;
+  return (
+    (props.anggotaList || []).find((a) => a && String(a.id) === String(selectedAnggotaId.value)) ||
+    null
+  );
+});
+
+const listTunggakan = computed(() => getTunggakanForAnggota(selectedAnggota.value));
 
 const totalNominalTunggakan = computed(() =>
   listTunggakan.value.reduce((sum, item) => sum + item.sisa, 0)

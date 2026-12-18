@@ -42,7 +42,7 @@
             :key="ac?.id"
             :acara="ac"
             :pembayaranList="pembayaranList"
-            :totalAnggota="anggotaList.length"
+            :totalAnggota="activeAnggotaCount"
             :isAdmin="false"
             @click-card="openDetailAcara"
           />
@@ -91,6 +91,10 @@ const loadData = async () => {
     console.error('Gagal memuat data API:', err);
   }
 };
+
+const activeAnggotaCount = computed(() =>
+  (anggotaList.value || []).filter((a) => a && (!a.status || a.status === 'aktif')).length
+);
 
 const activeAcaraList = computed(() => acaraList.value.filter(a => a && a.status === 'aktif'));
 

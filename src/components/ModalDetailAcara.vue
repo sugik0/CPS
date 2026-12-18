@@ -116,6 +116,36 @@
         </select>
       </div>
 
+      <!-- Pilihan Metode Catat Lunas Manual (Khusus Admin & Acara Nominal Tetap) -->
+      <div
+        v-if="isAdmin && !isCicilanEvent"
+        class="mx-4 sm:mx-5 mb-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-wrap items-center justify-between gap-2 shrink-0"
+      >
+        <span class="text-[11px] font-bold text-slate-600">Metode saat "Tandai Lunas":</span>
+        <div class="flex items-center gap-1.5">
+          <button
+            @click="manualMetode = 'tunai'"
+            type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition"
+            :class="manualMetode === 'tunai'
+              ? 'bg-emerald-600 border-emerald-600 text-white'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'"
+          >
+            💵 Tunai
+          </button>
+          <button
+            @click="manualMetode = 'transfer'"
+            type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition"
+            :class="manualMetode === 'transfer'
+              ? 'bg-indigo-600 border-indigo-600 text-white'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'"
+          >
+            🏦 Transfer Bank
+          </button>
+        </div>
+      </div>
+
       <!-- Daftar Anggota -->
       <div class="flex-1 overflow-y-auto px-4 sm:px-5 pb-4 space-y-2">
         <div
@@ -135,6 +165,12 @@
             <div class="min-w-0">
               <p class="text-xs sm:text-sm font-bold text-slate-800 truncate">
                 {{ row.anggota.nama }}
+                <span
+                  v-if="row.anggota.status && row.anggota.status !== 'aktif'"
+                  class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-extrabold uppercase"
+                >
+                  {{ row.anggota.status === 'meninggal' ? 'Meninggal' : 'Nonaktif' }}
+                </span>
               </p>
               <p class="text-[11px] text-slate-500">
                 {{ row.tempekName }}
@@ -267,7 +303,9 @@
     :tempekList="tempekList"
     :anggotaList="anggotaList"
     :pembayaranList="pembayaranList"
+    :talanganInfo="talanganInfo"
     @close="showModalBa = false"
+    @refresh="handleBaRefresh"
   />
 </template>
 
@@ -278,9 +316,38 @@ import ModalBeritaAcara from '@/components/ModalBeritaAcara.vue';
 
 const showModalBa = ref(false);
 const modeBa = ref('serah_terima');
-const openBeritaAcara = (mode = 'serah_terima') => {
+const talanganInfo = ref(null);
+
+const loadTalanganInfo = async () => {
+  if (!props.show || !props.isAdmin || !props.acara?.id || props.acara?.kategori === 'Iuran Wajib') {
+    talanganInfo.value = null;
+    return;
+  }
+  const targetAcaraId = props.acara.id;
+  try {
+    const res = await cpsApi.cekKreditPatus(targetAcaraId);
+    if (props.acara?.id !== targetAcaraId) return;
+    if (res.data?.status === 'success' && res.data?.sudah_dikredit) {
+      talanganInfo.value = res.data.data || null;
+    } else {
+      talanganInfo.value = null;
+    }
+  } catch {
+    if (props.acara?.id === targetAcaraId) {
+      talanganInfo.value = null;
+    }
+  }
+};
+
+const openBeritaAcara = async (mode = 'serah_terima') => {
   modeBa.value = mode;
+  await loadTalanganInfo();
   showModalBa.value = true;
+};
+
+const handleBaRefresh = () => {
+  loadTalanganInfo();
+  emit('refresh');
 };
 
 const props = defineProps({
@@ -302,6 +369,7 @@ const draftNominal = ref({});
 const savedOverrides = ref({});
 const rowFeedback = ref({});
 const savingId = ref('');
+const manualMetode = ref('tunai');
 
 const formatRupiah = (val) => new Intl.NumberFormat('id-ID').format(Number(val) || 0);
 
@@ -373,6 +441,12 @@ const allRows = computed(() => {
   const defaultNominal = Number(props.acara.nominal_iuran) || 0;
 
   return (props.anggotaList || [])
+    .filter((anggota) => {
+      if (!anggota || anggota.id === undefined) return false;
+      const aid = String(anggota.id);
+      const isAktif = !anggota.status || anggota.status === 'aktif';
+      return isAktif || paymentMap.value.has(aid) || Boolean(savedOverrides.value[aid]);
+    })
     .map((anggota) => {
       const aid = String(anggota.id);
       const basePay = paymentMap.value.get(aid);
@@ -434,8 +508,8 @@ const summary = computed(() => {
   });
 
   const persenLunas = isCicilanEvent.value
-    ? (totalTagihan > 0 ? Math.round((totalTerkumpul / totalTagihan) * 100) : 0)
-    : (wajibCount > 0 ? Math.round((lunasCount / wajibCount) * 100) : 0);
+    ? (totalTagihan > 0 ? Math.min(100, Math.round((totalTerkumpul / totalTagihan) * 100)) : 0)
+    : (wajibCount > 0 ? Math.min(100, Math.round((lunasCount / wajibCount) * 100)) : 0);
 
   return { totalTagihan, totalTerkumpul, totalSisa, wajibCount, lunasCount, bebasCount, persenLunas };
 });
@@ -554,13 +628,25 @@ const setBebas = async (row) => {
 
 const ubahStatusManual = async (row, newStatus) => {
   if (!props.acara) return;
+  if (row.status === 'lunas' && newStatus !== 'lunas') {
+    const labelBaru = newStatus === 'bebas' ? 'Bebas' : 'Belum Bayar';
+    if (
+      !confirm(
+        `Ubah status "${row.anggota.nama}" dari LUNAS menjadi ${labelBaru}?\n\nLog kas masuk yang sudah tercatat untuk tagihan ini akan otomatis dibalik.`
+      )
+    ) {
+      return;
+    }
+  }
+
   const aid = String(row.anggota.id);
   savingId.value = aid;
   try {
     const res = await cpsApi.updateStatusPembayaran({
       acara_id: props.acara.id,
       anggota_id: row.anggota.id,
-      status: newStatus
+      status: newStatus,
+      metode: manualMetode.value === 'transfer' ? 'transfer' : 'tunai'
     });
     if (res.data?.status === 'success') {
       emit('refresh');
@@ -582,6 +668,7 @@ const resetState = () => {
   savedOverrides.value = {};
   rowFeedback.value = {};
   savingId.value = '';
+  manualMetode.value = 'tunai';
 };
 
 watch(() => props.pembayaranList, () => {
@@ -589,10 +676,16 @@ watch(() => props.pembayaranList, () => {
 });
 
 watch(() => props.show, (isOpen) => {
-  if (isOpen) resetState();
+  if (isOpen) {
+    resetState();
+    loadTalanganInfo();
+  } else {
+    talanganInfo.value = null;
+  }
 });
 
 watch(() => props.acara?.id, () => {
   resetState();
+  loadTalanganInfo();
 });
 </script>

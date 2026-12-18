@@ -453,21 +453,35 @@ switch ($action) {
 
     // === CREATE ACARA (HANYA ANGGOTA AKTIF, OPSI BEBAS IURAN & NOMINAL 0) ===
     case 'create_acara':
-        $namaAcara = trim((string)($input['nama_acara'] ?? ''));
-        $kategori  = trim((string)($input['kategori'] ?? 'Suka'));
-        $nominal   = isset($input['nominal_iuran']) ? (float)$input['nominal_iuran'] : -1;
-        $tanggal   = trim((string)($input['tanggal'] ?? ''));
+        $namaAcara  = trim((string)($input['nama_acara'] ?? ''));
+        $kategori   = trim((string)($input['kategori'] ?? 'Suka'));
+        $rawNominal = $input['nominal_iuran'] ?? null;
+        $tanggal    = trim((string)($input['tanggal'] ?? ''));
         if ($tanggal === '' || !isValidDateYmd($tanggal)) {
             $tanggal = date('Y-m-d');
         }
-        $bebasRaw  = is_array($input['anggota_bebas_ids'] ?? null) ? $input['anggota_bebas_ids'] : [];
-        $bebasIds  = array_flip(array_map('intval', $bebasRaw));
+
+        $bebasRaw = is_array($input['anggota_bebas_ids'] ?? null) ? $input['anggota_bebas_ids'] : [];
+        $bebasIds = [];
+        foreach ($bebasRaw as $rawId) {
+            if (is_scalar($rawId)) {
+                $bid = (int)$rawId;
+                if ($bid > 0) {
+                    $bebasIds[$bid] = true;
+                }
+            }
+        }
 
         $kategoriValid = ['Suka', 'Duka', 'Iuran Wajib'];
         if ($namaAcara === '' || !in_array($kategori, $kategoriValid, true)) {
             echo json_encode(["status" => "error", "message" => "Nama acara atau kategori tidak valid."]);
             break;
         }
+        if ($rawNominal === null || !is_scalar($rawNominal) || !is_numeric($rawNominal)) {
+            echo json_encode(["status" => "error", "message" => "Nominal iuran wajib berupa angka yang valid."]);
+            break;
+        }
+        $nominal = (float)$rawNominal;
         if ($nominal < 0) {
             echo json_encode(["status" => "error", "message" => "Nominal iuran tidak boleh negatif."]);
             break;
@@ -594,9 +608,9 @@ switch ($action) {
                     $nomDefault = (float)$ac['nominal_iuran'];
                     $stmtIns = $pdo->prepare("
                         INSERT INTO pembayaran (acara_id, anggota_id, status, tgl_bayar, nominal_tagihan, nominal_terbayar)
-                        VALUES (?, ?, 'belum_bayar', NULL, ?, 0)
+                        VALUES (?, ?, 'belum_bayar', NULL, NULL, 0)
                     ");
-                    $stmtIns->execute([$acaraId, $anggotaId, $nomDefault]);
+                    $stmtIns->execute([$acaraId, $anggotaId]);
 
                     $row = [
                         'id'               => (int)$pdo->lastInsertId(),
@@ -604,7 +618,7 @@ switch ($action) {
                         'anggota_id'       => $anggotaId,
                         'status'           => 'belum_bayar',
                         'tgl_bayar'        => null,
-                        'nominal_tagihan'  => $nomDefault,
+                        'nominal_tagihan'  => null,
                         'nominal_terbayar' => 0,
                         'nominal_iuran'    => $nomDefault
                     ];
@@ -615,7 +629,10 @@ switch ($action) {
             $targetAcaraId   = (int)$row['acara_id'];
             $targetAnggotaId = (int)$row['anggota_id'];
             $statusLama      = (string)$row['status'];
-            $tagihan         = (int)round((float)($row['nominal_tagihan'] ?? $row['nominal_iuran'] ?? 0));
+            $hasOverride     = $row['nominal_tagihan'] !== null && $row['nominal_tagihan'] !== '';
+            $tagihan         = $hasOverride
+                ? (int)round((float)$row['nominal_tagihan'])
+                : (int)round((float)($row['nominal_iuran'] ?? 0));
             $terbayarLama    = (int)round((float)($row['nominal_terbayar'] ?? 0));
 
             $selisihMasuk         = 0;
@@ -719,7 +736,7 @@ switch ($action) {
                 if ($totalDibalik > 0) {
                     $pesan .= ' Log kas sebesar Rp ' . number_format($totalDibalik, 0, ',', '.') . ' otomatis dibalik.';
                 } elseif ($terbayarLama > 0) {
-                    $pesan .= ' Catatan: tidak ada log kas 2027 yang dibalik (kemungkinan pembayaran pra-migrasi 2026).';
+                    $pesan .= ' Catatan: tidak ada log kas yang dibalik (kemungkinan pembayaran pra-migrasi).';
                 }
             }
 
@@ -753,6 +770,11 @@ switch ($action) {
         try {
             $nama = trim((string)($input['nama_tempek'] ?? ''));
             if ($nama === '') throw new Exception("Nama Tempek tidak boleh kosong.");
+            $stmtCek = $pdo->prepare("SELECT id FROM tempek WHERE LOWER(TRIM(nama_tempek)) = LOWER(?) LIMIT 1");
+            $stmtCek->execute([$nama]);
+            if ($stmtCek->fetch()) {
+                throw new Exception("Nama Tempek \"{$nama}\" sudah terdaftar.");
+            }
             $stmt = $pdo->prepare("INSERT INTO tempek (nama_tempek) VALUES (?)");
             $stmt->execute([$nama]);
             echo json_encode(["status" => "success", "message" => "Tempek berhasil ditambahkan"]);
@@ -766,6 +788,16 @@ switch ($action) {
             $id = (int)($input['id'] ?? 0);
             $nama = trim((string)($input['nama_tempek'] ?? ''));
             if ($id <= 0 || $nama === '') throw new Exception("ID atau Nama Tempek tidak valid.");
+            $stmtAda = $pdo->prepare("SELECT id FROM tempek WHERE id = ? LIMIT 1");
+            $stmtAda->execute([$id]);
+            if (!$stmtAda->fetch()) {
+                throw new Exception("Data Tempek tidak ditemukan.");
+            }
+            $stmtDup = $pdo->prepare("SELECT id FROM tempek WHERE LOWER(TRIM(nama_tempek)) = LOWER(?) AND id != ? LIMIT 1");
+            $stmtDup->execute([$nama, $id]);
+            if ($stmtDup->fetch()) {
+                throw new Exception("Nama Tempek \"{$nama}\" sudah digunakan.");
+            }
             $stmt = $pdo->prepare("UPDATE tempek SET nama_tempek = ? WHERE id = ?");
             $stmt->execute([$nama, $id]);
             echo json_encode(["status" => "success", "message" => "Tempek berhasil diperbarui"]);
@@ -824,35 +856,53 @@ switch ($action) {
     // ==========================================
     case 'get_laporan_penerimaan':
         try {
-            $tglMulai   = $input['tgl_mulai'] ?? date('Y-m-01');
-            $tglSelesai = $input['tgl_selesai'] ?? date('Y-m-t');
+            $tglMulai   = trim((string)($input['tgl_mulai'] ?? ''));
+            $tglSelesai = trim((string)($input['tgl_selesai'] ?? ''));
+            if (!isValidDateYmd($tglMulai)) {
+                $tglMulai = date('Y-m-01');
+            }
+            if (!isValidDateYmd($tglSelesai)) {
+                $tglSelesai = date('Y-m-t');
+            }
+            if ($tglMulai > $tglSelesai) {
+                [$tglMulai, $tglSelesai] = [$tglSelesai, $tglMulai];
+            }
 
             $stmt = $pdo->prepare("
                 SELECT
-                    p.tgl_bayar,
-                    a.nama AS nama_anggota,
+                    pl.id,
+                    pl.pembayaran_id,
+                    pl.tgl_bayar,
+                    COALESCE(a.nama, CONCAT('Anggota #', pl.anggota_id, ' (terhapus)')) AS nama_anggota,
+                    a.status AS status_anggota,
                     COALESCE(t.nama_tempek, '-') AS nama_tempek,
-                    ac.nama_acara,
-                    p.status,
+                    COALESCE(ac.nama_acara, CONCAT('Acara #', pl.acara_id)) AS nama_acara,
+                    COALESCE(ac.kategori, '') AS kategori,
+                    pl.jenis,
+                    pl.metode,
+                    pl.keterangan,
+                    COALESCE(p.status, 'lunas') AS status,
+                    COALESCE(ac.nominal_iuran, 0) AS nominal_iuran,
+                    p.nominal_tagihan,
+                    COALESCE(p.nominal_terbayar, 0) AS nominal_terbayar,
                     CASE
-                        WHEN p.nominal_terbayar > 0 THEN p.nominal_terbayar
-                        ELSE COALESCE(p.nominal_tagihan, ac.nominal_iuran, 0)
-                    END AS nominal_iuran
-                FROM pembayaran p
-                JOIN anggota a ON p.anggota_id = a.id
+                        WHEN pl.jenis = 'keluar' THEN -CAST(pl.nominal AS SIGNED)
+                        ELSE CAST(pl.nominal AS SIGNED)
+                    END AS nominal_bayar
+                FROM pembayaran_log pl
+                LEFT JOIN pembayaran p ON p.id = pl.pembayaran_id
+                LEFT JOIN anggota a ON pl.anggota_id = a.id
                 LEFT JOIN tempek t ON a.tempek_id = t.id
-                JOIN acara ac ON p.acara_id = ac.id
-                WHERE (p.status = 'lunas' OR (p.status = 'belum_bayar' AND p.nominal_terbayar > 0))
-                  AND p.tgl_bayar IS NOT NULL
-                  AND DATE(p.tgl_bayar) BETWEEN ? AND ?
-                ORDER BY p.tgl_bayar DESC
+                LEFT JOIN acara ac ON pl.acara_id = ac.id
+                WHERE pl.tgl_bayar >= ? AND pl.tgl_bayar <= ?
+                ORDER BY pl.tgl_bayar DESC, pl.id DESC
             ");
-            $stmt->execute([$tglMulai, $tglSelesai]);
+            $stmt->execute([$tglMulai . ' 00:00:00', $tglSelesai . ' 23:59:59']);
             $list = $stmt->fetchAll();
 
             $totalPenerimaan = 0;
             foreach ($list as $row) {
-                $totalPenerimaan += (float)$row['nominal_iuran'];
+                $totalPenerimaan += (int)$row['nominal_bayar'];
             }
 
             echo json_encode([
@@ -878,9 +928,13 @@ switch ($action) {
                 SELECT
                     a.id AS anggota_id,
                     a.nama AS nama_anggota,
+                    a.status AS status_anggota,
                     COALESCE(t.nama_tempek, '-') AS nama_tempek,
+                    ac.id AS acara_id,
                     ac.nama_acara,
                     ac.kategori,
+                    COALESCE(p.nominal_tagihan, ac.nominal_iuran, 0) AS total_awal,
+                    COALESCE(p.nominal_terbayar, 0) AS sudah_dibayar,
                     GREATEST(0, COALESCE(p.nominal_tagihan, ac.nominal_iuran, 0) - COALESCE(p.nominal_terbayar, 0)) AS sisa_tagihan,
                     ac.tanggal AS tgl_acara
                 FROM pembayaran p
@@ -910,6 +964,7 @@ switch ($action) {
                     $rekap[$aid] = [
                         'anggota_id' => $aid,
                         'nama_anggota' => $row['nama_anggota'],
+                        'status_anggota' => $row['status_anggota'],
                         'nama_tempek' => $row['nama_tempek'],
                         'qty' => 0,
                         'total_tunggakan' => 0,
@@ -919,7 +974,11 @@ switch ($action) {
                 $rekap[$aid]['qty']++;
                 $rekap[$aid]['total_tunggakan'] += $sisa;
                 $rekap[$aid]['detail_acara'][] = [
+                    'acara_id' => (int)$row['acara_id'],
                     'nama_acara' => $row['nama_acara'],
+                    'kategori' => $row['kategori'],
+                    'nominal_tagihan' => (float)$row['total_awal'],
+                    'nominal_terbayar' => (float)$row['sudah_dibayar'],
                     'nominal' => $sisa,
                     'tanggal' => $row['tgl_acara']
                 ];
@@ -943,13 +1002,20 @@ switch ($action) {
     // === CRUD ANGGOTA ===
     case 'add_anggota':
         try {
-            $tempekId = $input['tempek_id'] ?? null;
-            $nama     = trim((string)($input['nama'] ?? ''));
-            $noHp     = trim((string)($input['no_hp'] ?? ''));
-            if ($nama === '' || !$tempekId) throw new Exception("Nama dan Tempek wajib diisi.");
+            $rawTempekId = $input['tempek_id'] ?? null;
+            $tempekId    = is_scalar($rawTempekId) ? (int)$rawTempekId : 0;
+            $nama        = trim((string)($input['nama'] ?? ''));
+            $noHp        = trim((string)($input['no_hp'] ?? ''));
+            if ($nama === '' || $tempekId <= 0) throw new Exception("Nama dan Tempek wajib diisi.");
+
+            $stmtTempek = $pdo->prepare("SELECT id FROM tempek WHERE id = ? LIMIT 1");
+            $stmtTempek->execute([$tempekId]);
+            if (!$stmtTempek->fetch()) {
+                throw new Exception("Data Tempek tidak ditemukan.");
+            }
 
             $pdo->beginTransaction();
-            $stmt = $pdo->prepare("INSERT INTO anggota (tempek_id, nama, no_hp) VALUES (?, ?, ?)");
+            $stmt = $pdo->prepare("INSERT INTO anggota (tempek_id, nama, no_hp, status) VALUES (?, ?, ?, 'aktif')");
             $stmt->execute([$tempekId, $nama, $noHp]);
             $newAnggotaId = $pdo->lastInsertId();
 
@@ -975,11 +1041,24 @@ switch ($action) {
 
     case 'edit_anggota':
         try {
-            $id       = (int)($input['id'] ?? 0);
-            $tempekId = $input['tempek_id'] ?? null;
-            $nama     = trim((string)($input['nama'] ?? ''));
-            $noHp     = trim((string)($input['no_hp'] ?? ''));
-            if ($id <= 0 || $nama === '' || !$tempekId) throw new Exception("Data anggota tidak lengkap.");
+            $id          = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
+            $rawTempekId = $input['tempek_id'] ?? null;
+            $tempekId    = is_scalar($rawTempekId) ? (int)$rawTempekId : 0;
+            $nama        = trim((string)($input['nama'] ?? ''));
+            $noHp        = trim((string)($input['no_hp'] ?? ''));
+            if ($id <= 0 || $nama === '' || $tempekId <= 0) throw new Exception("Data anggota tidak lengkap.");
+
+            $stmtAnggota = $pdo->prepare("SELECT id FROM anggota WHERE id = ? LIMIT 1");
+            $stmtAnggota->execute([$id]);
+            if (!$stmtAnggota->fetch()) {
+                throw new Exception("Data anggota tidak ditemukan.");
+            }
+
+            $stmtTempek = $pdo->prepare("SELECT id FROM tempek WHERE id = ? LIMIT 1");
+            $stmtTempek->execute([$tempekId]);
+            if (!$stmtTempek->fetch()) {
+                throw new Exception("Data Tempek tidak ditemukan.");
+            }
 
             $stmt = $pdo->prepare("UPDATE anggota SET tempek_id = ?, nama = ?, no_hp = ? WHERE id = ?");
             $stmt->execute([$tempekId, $nama, $noHp, $id]);
@@ -1123,28 +1202,31 @@ switch ($action) {
         $acaraIds = [];
         if (is_array($acaraIdsRaw)) {
             foreach ($acaraIdsRaw as $rawId) {
-                $aid = (int)$rawId;
-                if ($aid > 0) {
-                    $acaraIds[] = $aid;
+                if (is_scalar($rawId)) {
+                    $aid = (int)$rawId;
+                    if ($aid > 0) {
+                        $acaraIds[] = $aid;
+                    }
                 }
             }
             $acaraIds = array_values(array_unique($acaraIds));
         }
 
-        // Normalisasi cicilan — mendukung format object {"5": 50000}
-        // maupun array [{"acara_id": 5, "nominal_bayar": 50000}]
+        // Normalisasi cicilan — sinkron dengan payload frontend: [{"acara_id": 5, "nominal": 50000}]
+        // (juga kompatibel dengan key nominal_bayar dan format map {"5": 50000}); duplikat acara_id dijumlahkan
         $cicilanMap = [];
         if (is_array($cicilanRaw)) {
             foreach ($cicilanRaw as $k => $v) {
                 if (is_array($v)) {
-                    $aid = (int)($v['acara_id'] ?? 0);
-                    $nom = (int)round((float)($v['nominal_bayar'] ?? $v['nominal'] ?? 0));
+                    $aid = isset($v['acara_id']) && is_scalar($v['acara_id']) ? (int)$v['acara_id'] : 0;
+                    $rawNom = array_key_exists('nominal', $v) ? $v['nominal'] : ($v['nominal_bayar'] ?? 0);
+                    $nom = (is_scalar($rawNom) && is_numeric($rawNom)) ? (int)round((float)$rawNom) : 0;
                 } else {
-                    $aid = (int)$k;
-                    $nom = (int)round((float)$v);
+                    $aid = is_scalar($k) ? (int)$k : 0;
+                    $nom = (is_scalar($v) && is_numeric($v)) ? (int)round((float)$v) : 0;
                 }
                 if ($aid > 0 && $nom > 0) {
-                    $cicilanMap[$aid] = $nom;
+                    $cicilanMap[$aid] = ($cicilanMap[$aid] ?? 0) + $nom;
                 }
             }
         }
@@ -1214,7 +1296,11 @@ switch ($action) {
                 $tagihan = $hasOverride ? (int)$existing['nominal_tagihan'] : (int)$acara['nominal_iuran'];
 
                 $hasCicilan = isset($cicilanMap[$acaraId]);
-                $inAcaraIds = in_array($acaraId, $acaraIds, true);
+
+                // Edge case: acara nominal_iuran = 0 tanpa nominal_tagihan anggota tidak boleh diproses Rp 0 / tanpa dasar tagihan
+                if ($tagihan <= 0) {
+                    throw new Exception("Nominal tagihan untuk acara '{$acara['nama_acara']}' belum diatur. Atur nominal tagihan anggota terlebih dahulu.");
+                }
 
                 $nominalMasuk = 0;
                 $terbayarBaru = $terbayarLama;
@@ -1222,34 +1308,22 @@ switch ($action) {
                 $ketLog       = '';
 
                 if ($hasCicilan) {
-                    $nomCicil = $cicilanMap[$acaraId];
-                    if ($tagihan > 0) {
-                        $sisa         = max(0, $tagihan - $terbayarLama);
-                        $nominalMasuk = min($nomCicil, $sisa);
-                        $terbayarBaru = $terbayarLama + $nominalMasuk;
-                        if ($terbayarBaru >= $tagihan) {
-                            $statusBaru = 'lunas';
-                            $ketLog     = ($terbayarLama > 0) ? 'Pelunasan Cicilan' : 'Lunas (Rapel)';
-                        } else {
-                            $statusBaru = 'belum_bayar';
-                            $ketLog     = 'Cicilan';
-                        }
+                    $nomCicil     = $cicilanMap[$acaraId];
+                    $sisa         = max(0, $tagihan - $terbayarLama);
+                    $nominalMasuk = min($nomCicil, $sisa);
+                    $terbayarBaru = $terbayarLama + $nominalMasuk;
+                    if ($terbayarBaru >= $tagihan) {
+                        $statusBaru = 'lunas';
+                        $ketLog     = ($terbayarLama > 0) ? 'Pelunasan Cicilan' : 'Lunas (Rapel)';
                     } else {
-                        $nominalMasuk = $nomCicil;
-                        $terbayarBaru = $terbayarLama + $nominalMasuk;
-                        $statusBaru   = $inAcaraIds ? 'lunas' : 'belum_bayar';
-                        $ketLog       = ($statusBaru === 'lunas') ? 'Lunas (Rapel)' : 'Cicilan';
+                        $statusBaru = 'belum_bayar';
+                        $ketLog     = 'Cicilan';
                     }
                 } else {
-                    if ($tagihan > 0) {
-                        $nominalMasuk = max(0, $tagihan - $terbayarLama);
-                        $terbayarBaru = max($tagihan, $terbayarLama);
-                    } else {
-                        $nominalMasuk = 0;
-                        $terbayarBaru = $terbayarLama;
-                    }
-                    $statusBaru = 'lunas';
-                    $ketLog     = ($terbayarLama > 0) ? 'Pelunasan Rapel' : 'Lunas (Rapel)';
+                    $nominalMasuk = max(0, $tagihan - $terbayarLama);
+                    $terbayarBaru = max($tagihan, $terbayarLama);
+                    $statusBaru   = 'lunas';
+                    $ketLog       = ($terbayarLama > 0) ? 'Pelunasan Rapel' : 'Lunas (Rapel)';
                 }
 
                 if ($pembayaranIdLama > 0) {
@@ -1312,8 +1386,11 @@ switch ($action) {
         try {
             $acaraId = (int)($input['id'] ?? 0);
             if ($acaraId <= 0) throw new Exception("ID acara tidak valid.");
-            $stmt = $pdo->prepare("UPDATE acara SET status = 'selesai', tgl_diserahkan = NOW() WHERE id = ?");
+            $stmt = $pdo->prepare("UPDATE acara SET status = 'selesai', tgl_diserahkan = NOW() WHERE id = ? AND status = 'aktif'");
             $stmt->execute([$acaraId]);
+            if ($stmt->rowCount() === 0) {
+                throw new Exception("Acara tidak ditemukan atau sudah berstatus selesai.");
+            }
             echo json_encode(["status" => "success", "message" => "Acara telah diselesaikan"]);
         } catch (Exception $e) {
             echo json_encode(["status" => "error", "message" => handleActionException($e, 'selesaikan_acara')]);
@@ -1385,6 +1462,9 @@ switch ($action) {
                 } elseif (strpos($digits, '8') === 0) {
                     $digits = '62' . $digits;
                 }
+                if (strpos($digits, '620') === 0) {
+                    $digits = '62' . ltrim(substr($digits, 2), '0');
+                }
                 return $digits;
             };
 
@@ -1398,7 +1478,7 @@ switch ($action) {
                 SELECT a.id, a.nama, a.no_hp, COALESCE(t.nama_tempek, '-') AS nama_tempek
                 FROM anggota a
                 LEFT JOIN tempek t ON a.tempek_id = t.id
-                WHERE a.no_hp IS NOT NULL AND a.no_hp != ''
+                WHERE a.status = 'aktif' AND a.no_hp IS NOT NULL AND a.no_hp != ''
                 ORDER BY t.nama_tempek ASC, a.nama ASC
             ");
 
@@ -1955,7 +2035,10 @@ switch ($action) {
                 ];
                 $kp = $kasPatusMap[$aid] ?? null;
 
-                $wajibCount     = max((int)$st['tracked_wajib'], max(0, $totalAnggota - (int)$st['bebas_count']));
+                $trackedWajib   = (int)$st['tracked_wajib'];
+                $wajibCount     = (($ac['status'] ?? '') === 'selesai')
+                    ? $trackedWajib
+                    : max($trackedWajib, max(0, $totalAnggota - (int)$st['bebas_count']));
                 $sudahDikredit  = ($kp !== null && (int)$kp['kas_keluar'] > 0);
                 $kasKeluar      = $sudahDikredit ? (int)$kp['kas_keluar'] : 0;
                 $totalTerkumpul = (int)round((float)$st['total_terkumpul']);
@@ -2014,20 +2097,24 @@ switch ($action) {
             echo json_encode(['status' => 'error', 'message' => 'acara_id tidak valid.']);
             break;
         }
-        $stmt = $pdo->prepare("
-            SELECT id, tanggal, metode, no_ref, nominal, keterangan
-            FROM kas_transaksi
-            WHERE acara_id = ? AND kategori = 'penyerahan_patus'
-            LIMIT 1
-        ");
-        $stmt->execute([$acaraId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        try {
+            $stmt = $pdo->prepare("
+                SELECT id, tanggal, metode, no_ref, nominal, keterangan
+                FROM kas_transaksi
+                WHERE acara_id = ? AND kategori = 'penyerahan_patus' AND jenis = 'keluar'
+                LIMIT 1
+            ");
+            $stmt->execute([$acaraId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        echo json_encode([
-            'status'         => 'success',
-            'sudah_dikredit' => (bool)$row,
-            'data'           => $row ?: null
-        ]);
+            echo json_encode([
+                'status'         => 'success',
+                'sudah_dikredit' => (bool)$row,
+                'data'           => $row ?: null
+            ]);
+        } catch (Exception $e) {
+            echo json_encode(['status' => 'error', 'message' => handleActionException($e, 'cek_kredit_patus', false)]);
+        }
         break;
 
     // === TAMBAH TRANSAKSI KAS MANUAL / KREDIT PENYERAHAN PATUS ===
@@ -2037,7 +2124,12 @@ switch ($action) {
         $kategori   = trim((string)($input['kategori'] ?? ''));
         $metodeRaw  = strtolower(trim((string)($input['metode'] ?? 'tunai')));
         $metode     = in_array($metodeRaw, ['transfer', 'transfer bank'], true) ? 'transfer' : 'tunai';
-        $acaraId    = !empty($input['acara_id']) ? (int)$input['acara_id'] : null;
+        $rawAcaraId = $input['acara_id'] ?? null;
+        if ($rawAcaraId !== null && $rawAcaraId !== '' && !is_scalar($rawAcaraId)) {
+            echo json_encode(['status' => 'error', 'message' => 'acara_id tidak valid.']);
+            break;
+        }
+        $acaraId    = ($rawAcaraId !== null && $rawAcaraId !== '') ? (int)$rawAcaraId : null;
         $noRef      = trim((string)($input['no_ref'] ?? ''));
         $rawNominal = $input['nominal'] ?? 0;
         $keterangan = trim((string)($input['keterangan'] ?? ''));
@@ -2064,6 +2156,17 @@ switch ($action) {
             break;
         }
         $nominal = (int)round((float)$rawNominal);
+
+        $noRefLen = function_exists('mb_strlen') ? mb_strlen($noRef) : strlen($noRef);
+        $ketLen   = function_exists('mb_strlen') ? mb_strlen($keterangan) : strlen($keterangan);
+        if ($noRefLen > 100) {
+            echo json_encode(['status' => 'error', 'message' => 'Nomor referensi maksimal 100 karakter.']);
+            break;
+        }
+        if ($ketLen > 255) {
+            echo json_encode(['status' => 'error', 'message' => 'Keterangan maksimal 255 karakter.']);
+            break;
+        }
 
         if (in_array($kategori, ['saldo_awal', 'masuk_lain'], true)) {
             $jenis = 'masuk';
@@ -2130,6 +2233,15 @@ switch ($action) {
             } else {
                 if ($kategori !== 'subsidi_kas') {
                     $acaraId = null;
+                } elseif ($acaraId !== null) {
+                    if ($acaraId <= 0) {
+                        throw new Exception('Acara terkait untuk subsidi kas tidak valid.');
+                    }
+                    $stmtAcSubsidi = $pdo->prepare("SELECT id FROM acara WHERE id = ? LIMIT 1");
+                    $stmtAcSubsidi->execute([$acaraId]);
+                    if (!$stmtAcSubsidi->fetch(PDO::FETCH_ASSOC)) {
+                        throw new Exception('Acara terkait untuk subsidi kas tidak ditemukan.');
+                    }
                 }
             }
 
@@ -2228,6 +2340,14 @@ switch ($action) {
             if (!$acara) {
                 $pdo->rollBack();
                 echo json_encode(['status' => 'error', 'message' => 'Data acara tidak ditemukan.']);
+                break;
+            }
+            if (($acara['status'] ?? '') !== 'aktif') {
+                $pdo->rollBack();
+                echo json_encode([
+                    'status'  => 'error',
+                    'message' => 'Hanya acara berstatus aktif yang dapat dihapus. Acara yang sudah selesai tidak boleh dihapus.'
+                ]);
                 break;
             }
 
