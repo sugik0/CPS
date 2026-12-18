@@ -1,7 +1,14 @@
 import axios from 'axios';
 
+export const ADMIN_TOKEN_KEY = 'cps_admin_token';
+
+let unauthorizedHandler = null;
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
 const api = axios.create({
-  baseURL: 'https://api.geckowash.my.id/backend/',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json'
@@ -9,9 +16,40 @@ const api = axios.create({
   timeout: 10000
 });
 
+api.interceptors.request.use((config) => {
+  const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401) {
+      const reqUrl = String(error?.config?.url || '');
+      const reqAction = String(error?.config?.params?.action || '');
+      const isVerifyPinCall =
+        reqUrl.includes('action=verify_admin_pin') || reqAction === 'verify_admin_pin';
+      if (!isVerifyPinCall && typeof unauthorizedHandler === 'function') {
+        unauthorizedHandler();
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export default {
+  verifyAdminPin(pin) {
+    return api.post('cps.php?action=verify_admin_pin', { pin });
+  },
   getInitData() {
     return api.get('cps.php?action=get_init_data');
+  },
+  getAdminInitData() {
+    return api.get('cps.php?action=get_admin_init_data');
   },
   getAnggota() {
     return api.get('cps.php?action=get_anggota');

@@ -32,10 +32,10 @@
 
           <button
             type="submit"
-            :disabled="!inputPin"
+            :disabled="!inputPin || isVerifyingPin"
             class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-xl text-xs font-bold shadow-md transition active:scale-95"
           >
-            Masuk Admin
+            {{ isVerifyingPin ? 'Memverifikasi...' : 'Masuk Admin' }}
           </button>
         </form>
 
@@ -157,21 +157,27 @@ const {
 
 const inputPin = ref('');
 const pinError = ref(false);
+const isVerifyingPin = ref(false);
 const isProcessingBayar = ref(false);
 
 // State Modal Detail Acara
 const showModalDetail = ref(false);
 const selectedAcaraDetail = ref(null);
 
-const handleVerifyPin = () => {
-  const success = verifyPin(inputPin.value);
-  if (success) {
-    pinError.value = false;
-    inputPin.value = '';
-    loadData();
-  } else {
-    pinError.value = true;
-    inputPin.value = '';
+const handleVerifyPin = async () => {
+  if (isVerifyingPin.value) return;
+  isVerifyingPin.value = true;
+  try {
+    const success = await verifyPin(inputPin.value);
+    if (success) {
+      pinError.value = false;
+      inputPin.value = '';
+    } else {
+      pinError.value = true;
+      inputPin.value = '';
+    }
+  } finally {
+    isVerifyingPin.value = false;
   }
 };
 
@@ -193,7 +199,7 @@ const showToast = (message, type = 'success') => {
 const loadData = async () => {
   if (!isUnlocked.value) return;
   try {
-    const res = await cpsApi.getInitData();
+    const res = await cpsApi.getAdminInitData();
     if (res.data?.status === 'success' && res.data?.data) {
       tempekList.value = res.data.data.tempekList || [];
       anggotaList.value = res.data.data.anggotaList || [];

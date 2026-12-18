@@ -1,1 +1,6 @@
 node_modules
+dist
+config.cps.php
+.env
+.env.local
+.env.*.local
