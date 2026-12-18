@@ -46,7 +46,12 @@
           <span v-else class="text-[10px] text-slate-400 animate-pulse">Menyiapkan QR Code...</span>
         </div>
 
-        <button @click="checkStatus" type="button" class="w-full py-2 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-bold">
+        <button
+          @click="checkStatus"
+          :disabled="loading"
+          type="button"
+          class="w-full py-2 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 rounded-xl text-xs font-bold transition"
+        >
           🔄 Muat Ulang QR
         </button>
       </div>
@@ -66,8 +71,18 @@ const loading = ref(false);
 const isProcessing = ref(false);
 const waState = ref({ isConnected: false, qrCode: '' });
 let intervalId = null;
+let isChecking = false;
+
+const stopPolling = () => {
+  if (intervalId) {
+    clearInterval(intervalId);
+    intervalId = null;
+  }
+};
 
 const checkStatus = async () => {
+  if (isChecking) return;
+  isChecking = true;
   try {
     const res = await cpsApi.getWaStatus();
     let data = res.data;
@@ -80,21 +95,30 @@ const checkStatus = async () => {
     if (data) {
       waState.value.isConnected = Boolean(data.isConnected);
       waState.value.qrCode = data.qrCode || '';
+      if (waState.value.isConnected) {
+        stopPolling();
+      }
     }
   } catch (err) {
     console.error('Gagal mengambil status WA:', err);
     waState.value.isConnected = false;
+    waState.value.qrCode = '';
   } finally {
+    isChecking = false;
     loading.value = false;
   }
 };
 
 const handleLogout = async () => {
+  if (isProcessing.value) return;
   if (confirm('Yakin ingin memutuskan koneksi WA dari sistem?')) {
     isProcessing.value = true;
     try {
       await cpsApi.logoutWa();
       await checkStatus();
+    } catch (err) {
+      console.error('Gagal memutuskan koneksi WA:', err);
+      alert('Gagal terhubung ke server saat memutuskan koneksi WA.');
     } finally {
       isProcessing.value = false;
     }
@@ -103,16 +127,17 @@ const handleLogout = async () => {
 
 watch(() => props.show, (newVal) => {
   if (newVal) {
+    stopPolling();
     loading.value = true;
     checkStatus();
     // Auto refresh status setiap 3 detik saat modal terbuka untuk mengecek hasil scan QR
     intervalId = setInterval(checkStatus, 3000);
   } else {
-    if (intervalId) clearInterval(intervalId);
+    stopPolling();
   }
 });
 
 onUnmounted(() => {
-  if (intervalId) clearInterval(intervalId);
+  stopPolling();
 });
 </script>

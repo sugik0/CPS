@@ -10,6 +10,21 @@
       </div>
     </div>
 
+    <!-- Banner Error API -->
+    <div
+      v-if="errorMsg"
+      class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-3"
+    >
+      <span>❌ {{ errorMsg }}</span>
+      <button
+        @click="loadData"
+        type="button"
+        class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shrink-0 transition"
+      >
+        Coba Lagi
+      </button>
+    </div>
+
     <!-- POSISI 1: Komponen Cek Tunggakan Dipindah ke Atas -->
     <CekTunggakan
       :tempekList="tempekList"
@@ -30,23 +45,24 @@
         </span>
       </div>
 
-      <div v-if="activeAcaraList.length === 0" class="bg-white p-6 rounded-2xl text-center text-slate-400 text-xs border border-slate-100">
+      <div v-if="loading" class="bg-white p-6 rounded-2xl text-center text-slate-400 text-xs border border-slate-100">
+        Memuat daftar acara aktif...
+      </div>
+
+      <div v-else-if="activeAcaraList.length === 0" class="bg-white p-6 rounded-2xl text-center text-slate-400 text-xs border border-slate-100">
         Belum ada acara aktif saat ini.
       </div>
 
-      <!-- Container scrollable jika ada banyak acara aktif (misal 10-15 acara) -->
-      <div v-else class="max-h-[540px] overflow-y-auto pr-1">
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-          <CardAcaraAktif
-            v-for="ac in activeAcaraList"
-            :key="ac?.id"
-            :acara="ac"
-            :pembayaranList="pembayaranList"
-            :totalAnggota="activeAnggotaCount"
-            :isAdmin="false"
-            @click-card="openDetailAcara"
-          />
-        </div>
+      <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <CardAcaraAktif
+          v-for="ac in activeAcaraList"
+          :key="ac?.id"
+          :acara="ac"
+          :pembayaranList="pembayaranList"
+          :totalAnggota="activeAnggotaCount"
+          :isAdmin="false"
+          @click-card="openDetailAcara"
+        />
       </div>
     </div>
 
@@ -75,20 +91,30 @@ const anggotaList = ref([]);
 const acaraList = ref([]);
 const pembayaranList = ref([]);
 
+const loading = ref(false);
+const errorMsg = ref('');
+
 const showModalDetail = ref(false);
 const selectedAcaraDetail = ref(null);
 
 const loadData = async () => {
+  loading.value = true;
+  errorMsg.value = '';
   try {
     const res = await cpsApi.getInitData();
-    if (res.data.status === 'success') {
-      tempekList.value = res.data.data.tempekList;
-      anggotaList.value = res.data.data.anggotaList;
-      acaraList.value = res.data.data.acaraList;
-      pembayaranList.value = res.data.data.pembayaranList;
+    if (res.data?.status === 'success' && res.data?.data) {
+      tempekList.value = res.data.data.tempekList || [];
+      anggotaList.value = res.data.data.anggotaList || [];
+      acaraList.value = res.data.data.acaraList || [];
+      pembayaranList.value = res.data.data.pembayaranList || [];
+    } else {
+      errorMsg.value = res.data?.message || 'Gagal memuat data iuran.';
     }
   } catch (err) {
     console.error('Gagal memuat data API:', err);
+    errorMsg.value = 'Gagal terhubung ke server saat memuat data.';
+  } finally {
+    loading.value = false;
   }
 };
 

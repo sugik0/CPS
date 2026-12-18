@@ -5,7 +5,7 @@
       <!-- Header -->
       <div class="flex justify-between items-center border-b border-slate-100 pb-3">
         <h3 class="text-base sm:text-lg font-bold text-slate-900">Buat Acara Baru</h3>
-        <button @click="$emit('close')" :disabled="isSubmitting" type="button" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 disabled:opacity-50">
+        <button @click="$emit('close')" :disabled="submitting" type="button" class="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 disabled:opacity-50">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -16,7 +16,7 @@
           <input
             v-model="form.nama_acara"
             required
-            :disabled="isSubmitting"
+            :disabled="submitting"
             type="text"
             :placeholder="form.kategori === 'Iuran Wajib' ? 'mis: Iuran Wajib Jan 2027 / Iuran Wajib Lama' : 'mis: Pernikahan WYN ADI'"
             class="w-full border rounded-xl p-2.5 text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
@@ -25,7 +25,7 @@
 
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
-          <select v-model="form.kategori" :disabled="isSubmitting" class="w-full border rounded-xl p-2.5 text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          <select v-model="form.kategori" :disabled="submitting" class="w-full border rounded-xl p-2.5 text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             <option value="Suka">🎉 Suka Cita</option>
             <option value="Duka">🖤 Duka Cita</option>
             <option value="Iuran Wajib">📅 Iuran Wajib</option>
@@ -39,7 +39,7 @@
             required
             min="0"
             step="1"
-            :disabled="isSubmitting"
+            :disabled="submitting"
             type="number"
             class="w-full border rounded-xl p-2.5 text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           />
@@ -48,7 +48,7 @@
           <div v-if="form.kategori === 'Iuran Wajib'" class="flex gap-1.5 mt-1.5">
             <button
               type="button"
-              :disabled="isSubmitting"
+              :disabled="submitting"
               @click="form.nominal_iuran = 0"
               class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition disabled:opacity-50"
               :class="isNominalZero ? 'bg-amber-100 border-amber-400 text-amber-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'"
@@ -57,7 +57,7 @@
             </button>
             <button
               type="button"
-              :disabled="isSubmitting"
+              :disabled="submitting"
               @click="form.nominal_iuran = 10000"
               class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition disabled:opacity-50"
               :class="Number(form.nominal_iuran) === 10000 && !isEmptyNominal ? 'bg-indigo-100 border-indigo-400 text-indigo-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'"
@@ -85,7 +85,7 @@
           <input v-model="searchBebas" type="text" placeholder="🔍 Filter nama anggota..." class="w-full border rounded-lg p-2 text-[11px] mb-1.5 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
           <div class="max-h-36 overflow-y-auto border rounded-xl p-2 space-y-1 bg-slate-50">
             <label v-for="a in filteredAnggotaList" :key="a?.id" class="flex items-center space-x-2 text-xs p-1 hover:bg-white rounded cursor-pointer">
-              <input type="checkbox" :value="a?.id" v-model="form.anggota_bebas_ids" :disabled="isSubmitting" class="rounded text-indigo-600 focus:ring-indigo-500" />
+              <input type="checkbox" :value="a?.id" v-model="form.anggota_bebas_ids" :disabled="submitting" class="rounded text-indigo-600 focus:ring-indigo-500" />
               <span class="font-medium text-slate-700">{{ a?.nama }} <span class="text-[10px] text-slate-400">({{ getTempekName(a?.tempek_id) }})</span></span>
             </label>
           </div>
@@ -97,10 +97,10 @@
         </p>
 
         <div class="pt-3 flex gap-2">
-          <button type="button" @click="$emit('close')" :disabled="isSubmitting" class="w-1/2 py-2.5 border rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Batal</button>
-          <button type="submit" :disabled="isSubmitting" class="w-1/2 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-2">
-            <svg v-if="isSubmitting" class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-            <span>{{ isSubmitting ? 'Memproses...' : 'Buat Acara' }}</span>
+          <button type="button" @click="$emit('close')" :disabled="submitting" class="w-1/2 py-2.5 border rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Batal</button>
+          <button type="submit" :disabled="submitting" class="w-1/2 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-2">
+            <svg v-if="submitting" class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            <span>{{ submitting ? 'Memproses...' : 'Buat Acara' }}</span>
           </button>
         </div>
       </form>
@@ -113,6 +113,7 @@ import { ref, computed, watch } from 'vue';
 
 const props = defineProps({
   show: Boolean,
+  submitting: { type: Boolean, default: false },
   anggotaList: { type: Array, default: () => [] },
   tempekList: { type: Array, default: () => [] }
 });
@@ -120,7 +121,6 @@ const props = defineProps({
 const emit = defineEmits(['close', 'submit']);
 
 const searchBebas = ref('');
-const isSubmitting = ref(false);
 const formError = ref('');
 
 const createDefaultForm = () => ({
@@ -142,7 +142,6 @@ const isNominalZero = computed(
 
 watch(() => props.show, (newVal) => {
   if (!newVal) {
-    isSubmitting.value = false;
     searchBebas.value = '';
     formError.value = '';
     form.value = createDefaultForm();
@@ -153,11 +152,15 @@ const getTempekName = (id) => props.tempekList?.find(t => String(t?.id) === Stri
 
 const filteredAnggotaList = computed(() => {
   const q = searchBebas.value.trim().toLowerCase();
-  if (!q) return props.anggotaList || [];
-  return (props.anggotaList || []).filter(a => a?.nama?.toLowerCase().includes(q));
+  const activeList = (props.anggotaList || []).filter(
+    (a) => a && (!a.status || a.status === 'aktif')
+  );
+  if (!q) return activeList;
+  return activeList.filter((a) => a?.nama?.toLowerCase().includes(q));
 });
 
 const submitForm = () => {
+  if (props.submitting) return;
   formError.value = '';
 
   const namaBersih = String(form.value.nama_acara || '').trim();
@@ -177,7 +180,6 @@ const submitForm = () => {
     return;
   }
 
-  isSubmitting.value = true;
   emit('submit', {
     ...form.value,
     nama_acara: namaBersih,

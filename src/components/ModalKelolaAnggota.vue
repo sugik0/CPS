@@ -62,7 +62,7 @@
               <label class="block text-[11px] font-bold text-slate-600 mb-1">Tempek</label>
               <select v-model="formAnggota.tempek_id" required :disabled="isSubmitting" class="w-full border rounded-xl p-2.5 text-xs font-medium bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 <option value="">-- Pilih Tempek --</option>
-                <option v-for="t in tempekList" :key="t?.id" :value="t?.id">{{ t?.nama_tempek }}</option>
+                <option v-for="t in (tempekList || [])" :key="t?.id" :value="String(t?.id)">{{ t?.nama_tempek }}</option>
               </select>
             </div>
 
@@ -292,7 +292,7 @@
         {{
           statusModal.status === 'aktif'
             ? 'Anggota akan kembali aktif dan otomatis ikut pada tagihan acara baru berikutnya.'
-            : 'Riwayat transaksi & Buku Kas lama tetap utuh 100%. Anggota otomatis tidak ditagih pada acara baru.'
+            : 'Riwayat transaksi & Buku Kas lama tetap utuh 100%, dan anggota tidak ditagih pada acara baru. Perhatian: bila masih memiliki tunggakan aktif yang sudah tercatat, tagihan tersebut tetap ada sampai dilunasi atau dibebaskan.'
         }}
       </p>
 
@@ -319,7 +319,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import cpsApi from '@/api/cps';
 
 const props = defineProps({
@@ -407,9 +407,26 @@ const statusModal = ref({
   catatan_status: ''
 });
 
+const normalizeHp = (val) => {
+  let digits = String(val || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('620')) {
+    digits = '62' + digits.slice(3);
+  } else if (digits.startsWith('0')) {
+    digits = '62' + digits.slice(1);
+  }
+  return digits;
+};
+
 watch(() => props.show, (val) => {
   if (!val) {
     statusModal.value.show = false;
+    resetFormAnggota();
+    resetFormTempek();
+    searchAnggota.value = '';
+    statusFilter.value = 'aktif';
+    activeTab.value = 'anggota';
+    closeNotification();
   }
 });
 
@@ -453,7 +470,11 @@ const filteredAnggotaList = computed(() => {
 // Logic Tambah & Edit Anggota
 const startEditAnggota = (a) => {
   editAnggotaId.value = a.id;
-  formAnggota.value = { tempek_id: a.tempek_id ?? '', nama: a.nama || '', no_hp: a.no_hp || '' };
+  formAnggota.value = {
+    tempek_id: a.tempek_id !== null && a.tempek_id !== undefined ? String(a.tempek_id) : '',
+    nama: a.nama || '',
+    no_hp: a.no_hp || ''
+  };
 };
 
 const resetFormAnggota = () => {
@@ -466,7 +487,7 @@ const saveAnggota = async () => {
 
   const tempekId = formAnggota.value.tempek_id;
   const nama = formAnggota.value.nama.trim();
-  const noHp = formAnggota.value.no_hp.trim();
+  const noHp = normalizeHp(formAnggota.value.no_hp);
 
   if (!tempekId || !nama) {
     showNotification('Tempek dan Nama Anggota wajib diisi.', 'error');
@@ -505,7 +526,7 @@ const bukaModalStatus = (a) => {
     id: a.id,
     nama: a.nama,
     status: statusSaatIni === 'aktif' ? 'nonaktif' : statusSaatIni,
-    tgl_nonaktif: a.tgl_nonaktif || getTodayWita(),
+    tgl_nonaktif: a.tgl_nonaktif ? String(a.tgl_nonaktif).slice(0, 10) : getTodayWita(),
     catatan_status: a.catatan_status || ''
   };
 };
@@ -603,4 +624,8 @@ const confirmDeleteTempek = async (t) => {
     }
   }
 };
+
+onUnmounted(() => {
+  closeNotification();
+});
 </script>

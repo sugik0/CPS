@@ -71,6 +71,13 @@
           </button>
         </div>
 
+        <div
+          v-if="errorPenerimaan"
+          class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
+        >
+          ❌ {{ errorPenerimaan }}
+        </div>
+
         <!-- AREA CETAK LAPORAN PENERIMAAN (Inline Hex Anti-oklch) -->
         <div id="print-area-penerimaan" style="background-color: #ffffff; color: #0f172a;" class="p-4 space-y-4">
           <!-- Kop Cetak -->
@@ -112,7 +119,7 @@
               <tbody>
                 <tr v-if="filteredPenerimaan.length === 0">
                   <td colspan="6" style="padding: 24px; text-align: center; color: #94a3b8;">
-                    Tidak ada data penerimaan pada filter ini.
+                    {{ errorPenerimaan ? 'Gagal memuat data penerimaan.' : 'Tidak ada data penerimaan pada filter ini.' }}
                   </td>
                 </tr>
                 <tr
@@ -140,7 +147,13 @@
                         {{ getKategoriLabel(row.kategori) }}
                       </span>
                       <span
-                        v-if="row.jenis_bayar === 'cicilan'"
+                        v-if="row.jenis === 'keluar' || row.nominal_masuk < 0"
+                        style="display: inline-block; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca;"
+                      >
+                        Koreksi/Batal
+                      </span>
+                      <span
+                        v-else-if="row.jenis_bayar === 'cicilan'"
                         style="display: inline-block; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a;"
                       >
                         Cicilan
@@ -152,6 +165,13 @@
                         Pelunasan
                       </span>
                       <span
+                        :style="row.metode === 'transfer'
+                          ? 'display: inline-block; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe;'
+                          : 'display: inline-block; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;'"
+                      >
+                        {{ row.metode === 'transfer' ? 'Transfer' : 'Tunai' }}
+                      </span>
+                      <span
                         v-if="row.sisa_val > 0"
                         style="font-size: 10px; font-weight: 700; color: #b91c1c;"
                       >
@@ -159,7 +179,16 @@
                       </span>
                     </div>
                   </td>
-                  <td style="padding: 9px 8px; font-weight: 700; color: #047857; text-align: right; white-space: nowrap; vertical-align: top;">
+                  <td
+                    :style="{
+                      padding: '9px 8px',
+                      fontWeight: '700',
+                      color: row.nominal_masuk < 0 ? '#b91c1c' : '#047857',
+                      textAlign: 'right',
+                      whiteSpace: 'nowrap',
+                      verticalAlign: 'top'
+                    }"
+                  >
                     Rp {{ formatRupiah(row.nominal_masuk) }}
                   </td>
                 </tr>
@@ -224,6 +253,13 @@
           </div>
         </div>
 
+        <div
+          v-if="errorTunggakan"
+          class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
+        >
+          ❌ {{ errorTunggakan }}
+        </div>
+
         <!-- AREA CETAK REKAP TUNGGAKAN (Inline Hex Anti-oklch) -->
         <div id="print-area-tunggakan" style="background-color: #ffffff; color: #0f172a;" class="p-4 space-y-4">
           <!-- Kop Cetak -->
@@ -263,8 +299,11 @@
               </thead>
               <tbody>
                 <tr v-if="filteredTunggakan.length === 0">
-                  <td colspan="6" style="padding: 24px; text-align: center; color: #94a3b8;">
-                    🎉 Tidak ada tunggakan pada filter ini!
+                  <td
+                    colspan="6"
+                    :style="{ padding: '24px', textAlign: 'center', color: errorTunggakan ? '#b91c1c' : '#94a3b8', fontWeight: errorTunggakan ? '700' : '400' }"
+                  >
+                    {{ errorTunggakan ? `❌ ${errorTunggakan}` : '🎉 Tidak ada tunggakan pada filter ini!' }}
                   </td>
                 </tr>
                 <tr
@@ -273,7 +312,21 @@
                   style="border-bottom: 1px solid #f1f5f9; page-break-inside: avoid; break-inside: avoid;"
                 >
                   <td style="padding: 9px 8px; color: #94a3b8; font-weight: 600; vertical-align: top;">{{ idx + 1 }}</td>
-                  <td style="padding: 9px 8px; font-weight: 700; color: #0f172a; vertical-align: top;">{{ row.nama_anggota || '-' }}</td>
+                  <td style="padding: 9px 8px; font-weight: 700; color: #0f172a; vertical-align: top;">
+                    <span>{{ row.nama_anggota || '-' }}</span>
+                    <span
+                      v-if="row.status_anggota === 'meninggal'"
+                      style="display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #1e293b; color: #ffffff;"
+                    >
+                      Meninggal
+                    </span>
+                    <span
+                      v-else-if="row.status_anggota === 'nonaktif'"
+                      style="display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 700; background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a;"
+                    >
+                      Nonaktif
+                    </span>
+                  </td>
                   <td style="padding: 9px 8px; color: #64748b; white-space: nowrap; vertical-align: top;">{{ row.nama_tempek || '-' }}</td>
                   <td style="padding: 9px 8px; text-align: center; vertical-align: top;">
                     <span style="background-color: #ffe4e6; color: #991b1b; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 10px;">
@@ -353,19 +406,40 @@ const searchAnggota = ref('');
 const filterTempekTunggakan = ref('');
 const isExporting = ref(false);
 
-const toLocalYmd = (d) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+const getWitaDateParts = (d = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(d);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return {
+    y: map.year,
+    m: map.month,
+    d: map.day,
+    hh: map.hour === '24' ? '00' : map.hour,
+    mm: map.minute
+  };
+};
+
+const toLocalYmd = (d = new Date()) => {
+  const p = getWitaDateParts(d);
+  return `${p.y}-${p.m}-${p.d}`;
 };
 
 const printedAt = ref(new Date());
 const initRange = () => {
-  const now = new Date();
+  const p = getWitaDateParts(new Date());
+  const y = Number(p.y);
+  const m = Number(p.m);
+  const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, '0');
   return {
-    mulai: toLocalYmd(new Date(now.getFullYear(), now.getMonth(), 1)),
-    selesai: toLocalYmd(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+    mulai: `${p.y}-${p.m}-01`,
+    selesai: `${p.y}-${p.m}-${lastDay}`
   };
 };
 
@@ -373,10 +447,12 @@ const filterTgl = ref(initRange());
 
 // State Data
 const loadingPenerimaan = ref(false);
+const errorPenerimaan = ref('');
 const rawPenerimaan = ref([]);
 const totalPenerimaanApi = ref(null);
 
 const loadingTunggakan = ref(false);
+const errorTunggakan = ref('');
 const rawTunggakan = ref([]);
 const totalTunggakanApi = ref(null);
 
@@ -386,12 +462,13 @@ const parseDateParts = (val) => {
   if (!val) return null;
   if (val instanceof Date) {
     if (Number.isNaN(val.getTime())) return null;
+    const p = getWitaDateParts(val);
     return {
-      y: String(val.getFullYear()),
-      m: String(val.getMonth() + 1).padStart(2, '0'),
-      d: String(val.getDate()).padStart(2, '0'),
-      hh: String(val.getHours()).padStart(2, '0'),
-      mm: String(val.getMinutes()).padStart(2, '0'),
+      y: p.y,
+      m: p.m,
+      d: p.d,
+      hh: p.hh,
+      mm: p.mm,
       hasTime: true
     };
   }
@@ -456,15 +533,26 @@ const firstPositiveNumber = (...candidates) => {
 // ================= NORMALISASI TAB 1: PENERIMAAN =================
 const normalizedPenerimaan = computed(() =>
   rawPenerimaan.value.map((row) => {
-    const nominalMasuk = firstPositiveNumber(
-      row?.nominal_bayar,
-      row?.nominal_dibayar,
-      row?.nominal_diterima,
-      row?.nominal,
-      row?.nominal_terbayar,
-      row?.nominal_tagihan,
-      row?.nominal_iuran
-    );
+    const hasNominalBayar =
+      row?.nominal_bayar !== null &&
+      row?.nominal_bayar !== undefined &&
+      row?.nominal_bayar !== '' &&
+      Number.isFinite(Number(row.nominal_bayar));
+
+    let nominalMasuk = hasNominalBayar
+      ? Number(row.nominal_bayar)
+      : firstPositiveNumber(
+          row?.nominal_dibayar,
+          row?.nominal_diterima,
+          row?.nominal,
+          row?.nominal_terbayar,
+          row?.nominal_tagihan,
+          row?.nominal_iuran
+        );
+
+    if (row?.jenis === 'keluar' && nominalMasuk > 0) {
+      nominalMasuk = -nominalMasuk;
+    }
 
     const hasTagihan =
       row?.nominal_tagihan !== null &&
@@ -500,6 +588,8 @@ const normalizedPenerimaan = computed(() =>
     return {
       ...row,
       kategori: row?.kategori || '',
+      jenis: row?.jenis || 'masuk',
+      metode: row?.metode === 'transfer' ? 'transfer' : 'tunai',
       nominal_masuk: nominalMasuk,
       sisa_val: sisaVal,
       jenis_bayar: jenisBayar
@@ -523,7 +613,7 @@ const jumlahTransaksiCicilan = computed(() =>
 const displayTotalPenerimaan = computed(() => {
   const sumFiltered = filteredPenerimaan.value.reduce((sum, r) => sum + (r.nominal_masuk || 0), 0);
   if (filterKategori.value !== 'semua') return sumFiltered;
-  if (totalPenerimaanApi.value !== null && totalPenerimaanApi.value > 0) {
+  if (totalPenerimaanApi.value !== null && Number.isFinite(totalPenerimaanApi.value)) {
     return totalPenerimaanApi.value;
   }
   return sumFiltered;
@@ -611,6 +701,7 @@ const normalizedTunggakan = computed(() =>
       return {
         ...row,
         nama_anggota: row?.nama_anggota || '',
+        status_anggota: row?.status_anggota || 'aktif',
         nama_tempek: row?.nama_tempek || '',
         detail_acara: detail,
         qty: hasDetailArray ? detail.length : (Number(row?.qty) || 0),
@@ -655,16 +746,30 @@ const displayTotalTunggakan = computed(() => {
 
 // ================= LOAD DATA API =================
 const loadPenerimaan = async () => {
+  if (filterTgl.value.mulai && filterTgl.value.selesai && filterTgl.value.mulai > filterTgl.value.selesai) {
+    const tmp = filterTgl.value.mulai;
+    filterTgl.value.mulai = filterTgl.value.selesai;
+    filterTgl.value.selesai = tmp;
+  }
+
   loadingPenerimaan.value = true;
+  errorPenerimaan.value = '';
   try {
     const res = await cpsApi.getLaporanPenerimaan(filterTgl.value.mulai, filterTgl.value.selesai);
     if (res.data?.status === 'success' && res.data?.data) {
       rawPenerimaan.value = res.data.data.list || [];
       const apiTotal = res.data.data.total_penerimaan;
       totalPenerimaanApi.value = apiTotal !== undefined && apiTotal !== null ? Number(apiTotal) : null;
+    } else {
+      rawPenerimaan.value = [];
+      totalPenerimaanApi.value = null;
+      errorPenerimaan.value = res.data?.message || 'Gagal memuat laporan penerimaan.';
     }
   } catch (err) {
     console.error('Gagal mengambil laporan penerimaan:', err);
+    rawPenerimaan.value = [];
+    totalPenerimaanApi.value = null;
+    errorPenerimaan.value = 'Gagal terhubung ke server saat memuat laporan penerimaan.';
   } finally {
     loadingPenerimaan.value = false;
   }
@@ -672,15 +777,23 @@ const loadPenerimaan = async () => {
 
 const loadTunggakan = async () => {
   loadingTunggakan.value = true;
+  errorTunggakan.value = '';
   try {
     const res = await cpsApi.getRekapTunggakan();
     if (res.data?.status === 'success' && res.data?.data) {
       rawTunggakan.value = res.data.data.list || [];
       const apiTotal = res.data.data.total_tunggakan_keseluruhan;
       totalTunggakanApi.value = apiTotal !== undefined && apiTotal !== null ? Number(apiTotal) : null;
+    } else {
+      rawTunggakan.value = [];
+      totalTunggakanApi.value = null;
+      errorTunggakan.value = res.data?.message || 'Gagal memuat rekap tunggakan.';
     }
   } catch (err) {
     console.error('Gagal mengambil rekap tunggakan:', err);
+    rawTunggakan.value = [];
+    totalTunggakanApi.value = null;
+    errorTunggakan.value = 'Gagal terhubung ke server saat memuat rekap tunggakan.';
   } finally {
     loadingTunggakan.value = false;
   }

@@ -264,7 +264,7 @@ $rawBody = file_get_contents('php://input');
 $decodedInput = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
 $input = is_array($decodedInput) ? $decodedInput : [];
 
-$publicActions = ['get_init_data', 'verify_admin_pin', 'bot_cek_tagihan'];
+$publicActions = ['get_init_data', 'verify_admin_pin', 'bot_cek_tagihan', 'bot_cek_tempek'];
 if ($action !== '' && !in_array($action, $publicActions, true)) {
     requireAdminAuth($cpsConfig);
 }
@@ -284,6 +284,7 @@ $postOnlyActions = [
     'selesaikan_acara',
     'wa_logout',
     'bot_cek_tagihan',
+    'bot_cek_tempek',
     'set_nominal_tagihan',
     'tambah_kas_transaksi',
     'hapus_kas_transaksi',
@@ -1574,6 +1575,185 @@ switch ($action) {
         } catch (Exception $e) {
             http_response_code(500);
             echo json_encode(["status" => "error", "message" => handleActionException($e, 'bot_cek_tagihan', false)]);
+        }
+        break;
+
+    // ==========================================
+    // CEK TAGIHAN PER TEMPEK DARI WA BOT
+    // ==========================================
+    case 'bot_cek_tempek':
+        $botSecret = $cpsConfig['BOT_SECRET'];
+        $reqSecret = (string)($input['secret'] ?? '');
+
+        if ($botSecret === '') {
+            error_log('CPS config error: BOT_SECRET is not configured.');
+            http_response_code(500);
+            echo json_encode(["status" => "error", "message" => "Konfigurasi bot belum lengkap."]);
+            break;
+        }
+
+        if (!hash_equals($botSecret, $reqSecret)) {
+            http_response_code(403);
+            echo json_encode(["status" => "error", "message" => "Akses ditolak"]);
+            break;
+        }
+
+        try {
+            $rawQuery = trim((string)($input['nama_tempek'] ?? $input['tempek'] ?? $input['pesan'] ?? ''));
+            $normQuery = strtolower(preg_replace('/\s+/', ' ', $rawQuery));
+            $normQueryStripped = preg_replace('/^tempek\s+/i', '', $normQuery);
+            $normQueryStripped = trim((string)$normQueryStripped);
+
+            $queryLen = function_exists('mb_strlen') ? mb_strlen($normQueryStripped) : strlen($normQueryStripped);
+            if ($queryLen < 2) {
+                echo json_encode(["status" => "success", "found" => false]);
+                break;
+            }
+
+            $stmtT = $pdo->query("SELECT id, nama_tempek FROM tempek ORDER BY nama_tempek ASC");
+            $allTempek = $stmtT->fetchAll();
+
+            $exactMatches = [];
+            $partialMatches = [];
+
+            foreach ($allTempek as $t) {
+                $namaAsli = trim((string)$t['nama_tempek']);
+                $normNama = strtolower(preg_replace('/\s+/', ' ', $namaAsli));
+                $normNamaStripped = trim((string)preg_replace('/^tempek\s+/i', '', $normNama));
+
+                if (
+                    $normNama === $normQuery
+                    || $normNama === $normQueryStripped
+                    || $normNamaStripped === $normQueryStripped
+                ) {
+                    $exactMatches[] = $t;
+                } elseif (
+                    stripos($normNama, $normQueryStripped) !== false
+                    || stripos($normNamaStripped, $normQueryStripped) !== false
+                ) {
+                    $partialMatches[] = $t;
+                }
+            }
+
+            $matches = !empty($exactMatches) ? $exactMatches : $partialMatches;
+
+            if (empty($matches)) {
+                echo json_encode([
+                    "status" => "success",
+                    "found"  => false,
+                    "reply"  => "ℹ️ Tempek \"{$rawQuery}\" tidak ditemukan."
+                ]);
+                break;
+            }
+
+            if (count($matches) > 1) {
+                $daftarNama = '';
+                foreach ($matches as $idx => $m) {
+                    $daftarNama .= ($idx + 1) . ". *{$m['nama_tempek']}*\n";
+                }
+                $reply  = "ℹ️ Ditemukan beberapa tempek yang cocok dengan *{$rawQuery}*:\n\n";
+                $reply .= $daftarNama . "\n";
+                $reply .= "_Silakan kirim nama tempek yang lebih spesifik._";
+
+                echo json_encode([
+                    "status"    => "success",
+                    "found"     => true,
+                    "ambiguous" => true,
+                    "reply"     => $reply
+                ]);
+                break;
+            }
+
+            $tempek = $matches[0];
+            $tempekId = (int)$tempek['id'];
+            $namaTempek = (string)$tempek['nama_tempek'];
+
+            $stmtAnggota = $pdo->prepare("
+                SELECT a.id, a.nama,
+                       COALESCE(SUM(
+                           CASE
+                               WHEN ac.id IS NOT NULL AND p.status = 'belum_bayar' AND ac.status = 'aktif'
+                               THEN GREATEST(0, COALESCE(p.nominal_tagihan, ac.nominal_iuran, 0) - COALESCE(p.nominal_terbayar, 0))
+                               ELSE 0
+                           END
+                       ), 0) AS total_tagihan,
+                       SUM(
+                           CASE
+                               WHEN ac.id IS NOT NULL AND p.status = 'belum_bayar' AND ac.status = 'aktif'
+                                    AND GREATEST(0, COALESCE(p.nominal_tagihan, ac.nominal_iuran, 0) - COALESCE(p.nominal_terbayar, 0)) > 0
+                               THEN 1
+                               ELSE 0
+                           END
+                       ) AS qty_tagihan
+                FROM anggota a
+                LEFT JOIN pembayaran p ON p.anggota_id = a.id
+                LEFT JOIN acara ac ON p.acara_id = ac.id
+                WHERE a.tempek_id = ? AND a.status = 'aktif'
+                GROUP BY a.id, a.nama
+                ORDER BY a.nama ASC
+            ");
+            $stmtAnggota->execute([$tempekId]);
+            $anggotaList = $stmtAnggota->fetchAll();
+
+            $tglCek = date('d/m/Y H:i');
+            $jumlahAnggota = count($anggotaList);
+
+            if ($jumlahAnggota === 0) {
+                $reply  = "📋 *DAFTAR TAGIHAN TEMPEK " . strtoupper($namaTempek) . "*\n";
+                $reply .= "Per: {$tglCek} WITA\n";
+                $reply .= "----------------------------------------\n";
+                $reply .= "Belum ada anggota aktif pada tempek ini.";
+                echo json_encode([
+                    "status" => "success",
+                    "found"  => true,
+                    "tempek" => $namaTempek,
+                    "reply"  => $reply
+                ]);
+                break;
+            }
+
+            $lines = '';
+            $totalTempek = 0;
+            $jumlahBelumLunas = 0;
+            $jumlahLunas = 0;
+
+            foreach ($anggotaList as $idx => $row) {
+                $no = $idx + 1;
+                $nom = (float)$row['total_tagihan'];
+                $qty = (int)$row['qty_tagihan'];
+
+                if ($nom > 0) {
+                    $totalTempek += $nom;
+                    $jumlahBelumLunas++;
+                    $lines .= "{$no}. {$row['nama']} — *Rp " . number_format($nom, 0, ',', '.') . "* ({$qty} tagihan)\n";
+                } else {
+                    $jumlahLunas++;
+                    $lines .= "{$no}. {$row['nama']} — *LUNAS* (Rp 0)\n";
+                }
+            }
+
+            $reply  = "📋 *DAFTAR TAGIHAN TEMPEK " . strtoupper($namaTempek) . "*\n";
+            $reply .= "Per: {$tglCek} WITA\n";
+            $reply .= "Jumlah Anggota Aktif: {$jumlahAnggota}\n";
+            $reply .= "----------------------------------------\n";
+            $reply .= $lines;
+            $reply .= "----------------------------------------\n";
+            $reply .= "Belum Lunas: {$jumlahBelumLunas} anggota\n";
+            $reply .= "Sudah Lunas: {$jumlahLunas} anggota\n";
+            $reply .= "*TOTAL TAGIHAN TEMPEK: Rp " . number_format($totalTempek, 0, ',', '.') . "*\n\n";
+            $reply .= "_Ketik nama tempek lain atau *PATUS* untuk cek tagihan pribadi._";
+
+            echo json_encode([
+                "status"         => "success",
+                "found"          => true,
+                "tempek"         => $namaTempek,
+                "jumlah_anggota" => $jumlahAnggota,
+                "total_tagihan"  => $totalTempek,
+                "reply"          => $reply
+            ]);
+        } catch (Exception $e) {
+            http_response_code(500);
+            echo json_encode(["status" => "error", "message" => handleActionException($e, 'bot_cek_tempek', false)]);
         }
         break;
 
